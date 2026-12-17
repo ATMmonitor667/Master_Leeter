@@ -35,5 +35,8 @@ docs/YOUR-TASKS.md
 
 .vercel
 
+# Local git worktrees (separate checkouts; never commit as embedded repos)
+.worktrees/
+
 # Temporary demo archive can contain personal tool settings and ignored notes.
 /extra/
