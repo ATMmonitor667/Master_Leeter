@@ -10,9 +10,10 @@ export function databaseConfig(value: string): PoolConfig {
     throw new Error("DATABASE_CONFIGURATION");
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const ca = process.env["DATABASE_CA"]?.trim();
   return {
     connectionString: value,
-    ssl: local ? false : { rejectUnauthorized: true },
+    ssl: local ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) },
     max: 8, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000,
     statement_timeout: 15_000,
   };

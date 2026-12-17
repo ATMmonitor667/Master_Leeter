@@ -49,6 +49,7 @@ export class EvaluationQueue {
     private readonly jobs: ReportJobStore = new InMemoryReportJobStore(),
     private readonly scenarioFor?: ((sessionId: string) => ReturnType<SessionStore["pinnedScenario"]>) | undefined,
     private readonly onFailure?: ((sessionId: string, attempts: number, code: string) => void) | undefined,
+    private readonly defer?: (work: Promise<unknown>) => void,
   ) {}
 
   /** Idempotent: enqueuing a session already evaluated returns the existing job. */
@@ -96,7 +97,8 @@ export class EvaluationQueue {
   private background(sessionId: string): void {
     // A DB outage must not become an unhandled rejection. The durable job stays
     // eligible for the next recovery pass, which reports errors to the operator.
-    void this.run(sessionId).catch(() => {});
+    const work = this.run(sessionId).catch(() => {});
+    this.defer?.(work);
   }
 
   private run(sessionId: string): Promise<void> {

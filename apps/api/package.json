@@ -15,6 +15,7 @@
     "@fastify/cors": "^11.3.0",
     "@master-leeter/contracts": "workspace:*",
     "@supabase/supabase-js": "^2.116.0",
+    "@vercel/functions": "^3.11.3",
     "fastify": "^5.2.0",
     "pg": "^8.23.0",
     "yaml": "^2.6.1",

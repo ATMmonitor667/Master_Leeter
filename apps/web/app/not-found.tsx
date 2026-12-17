@@ -3,18 +3,23 @@ import { Navigation, Footer } from "../components/Shell";
 import s from "./Screens.module.css";
 export default function NotFound() {
   return (
-    <section className={s.page}>
+    <section className={`${s.page} ${s.narrow}`}>
       <Navigation />
-      <div className="report-state" data-card="quiet" data-enter>
-        <div className="eyebrow">404</div>
+      <div className={s.state} data-enter>
+        <span className="mono">404</span>
         <h1>This page isn’t here.</h1>
-        <p>Return to your practice record or start a new interview.</p>
-        <Link className="primary-button" href="/history">
-          Open history
-        </Link>{" "}
-        <Link className="secondary-button" href="/start">
-          Start an interview
-        </Link>
+        <p>
+          The address may be mistyped, or the interview may have been deleted.
+          Your practice record is in History.
+        </p>
+        <div className="button-row">
+          <Link className="primary-button" href="/history">
+            Open history
+          </Link>
+          <Link className="text-link" href="/start">
+            Start an interview
+          </Link>
+        </div>
       </div>
       <Footer />
     </section>

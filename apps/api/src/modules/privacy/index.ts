@@ -90,6 +90,7 @@ export class AudioStore implements Deletable {
 }
 
 export interface PrivacyModuleOptions {
+  maintenance?: Array<() => Promise<void>>;
   eventLog: EventLog;
   sessions: SessionStore;
   evaluationQueue?: EvaluationQueue;
@@ -188,10 +189,13 @@ export async function registerPrivacyModule(
     }).finally(() => { maintenance = undefined; });
     return maintenance;
   };
-  const maintenanceTimer = setInterval(() => { void maintain(); }, 60_000);
-  maintenanceTimer.unref();
-  app.addHook("onReady", maintain);
-  app.addHook("onClose", async () => { clearInterval(maintenanceTimer); await maintenance; });
+  if (opts.maintenance) opts.maintenance.push(maintain);
+  else {
+    const maintenanceTimer = setInterval(() => { void maintain(); }, 60_000);
+    maintenanceTimer.unref();
+    app.addHook("onReady", maintain);
+    app.addHook("onClose", async () => { clearInterval(maintenanceTimer); await maintenance; });
+  }
 
   app.get("/privacy/consent", async (req, reply) => {
     const userId = principal(req);

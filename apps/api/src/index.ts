@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { runtimeConfig } from "./config.js";
@@ -48,6 +49,7 @@ export const PROBLEMS_ROOT = join(here, "../../../content/problems");
 export const CONTENT_ROOT = join(here, "../../../content/scenarios");
 
 export interface ServerOptions {
+  defer?: (work: Promise<unknown>) => void;
   bank: BankEntry[];
   logger?: boolean;
   production?: boolean;
@@ -184,9 +186,10 @@ export function buildServer(opts: ServerOptions) {
       }
       else app.log.warn(details, "report evaluation failed; retry remains");
     },
+    opts.defer,
   );
   let stopRecovery: (() => Promise<void>) | undefined;
-  if (opts.reportJobStore) app.addHook("onReady", async () => {
+  if (opts.reportJobStore && !opts.defer) app.addHook("onReady", async () => {
     stopRecovery = startReportRecovery(() => evaluationQueue.recover(), (consecutiveFailures) => {
       if (consecutiveFailures === 1 || consecutiveFailures % 12 === 0) {
         app.log.error({ consecutiveFailures }, "report recovery unavailable; pending work will be retried");
@@ -205,6 +208,16 @@ export function buildServer(opts: ServerOptions) {
   // encapsulates decorations per plugin scope, so a decorate() call inside
   // registerReportModule would be invisible out here.
   app.decorate("evaluationQueue", evaluationQueue);
+  const maintenance = opts.defer ? [() => evaluationQueue.recover(4)] : undefined;
+  if (maintenance) app.get("/internal/maintenance", async (req, reply) => {
+    const secret = process.env["CRON_SECRET"];
+    if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+      return reply.code(401).send({ error: "UNAUTHORIZED" });
+    }
+    const results = await Promise.allSettled(maintenance.map((run) => run()));
+    const ok = results.every((result) => result.status === "fulfilled");
+    return reply.code(ok ? 200 : 503).send({ ok });
+  });
 
   app.get("/health", async () => ({ ok: true, problems: opts.bank.length }));
   app.get("/health/live", async () => ({ status: "live", release: opts.release ?? "development" }));
@@ -228,6 +241,8 @@ export function buildServer(opts: ServerOptions) {
     store,
     eventLog,
     evaluationQueue,
+    ...(opts.defer ? { defer: opts.defer } : {}),
+    ...(maintenance ? { maintenance } : {}),
     bank: opts.bank,
     preparations: preparationStore,
     runner: opts.runner ?? new PreferredRunner(null, null),
@@ -242,6 +257,7 @@ export function buildServer(opts: ServerOptions) {
   void app.register(registerPreparationModule, {
     prefix: "/v1",
     store: preparationStore,
+    ...(maintenance ? { maintenance } : {}),
     ...(opts.resumeAnalyzer ? { analyzer: opts.resumeAnalyzer } : {}),
   });
   void app.register(registerReportModule, { prefix: "/v1", eventLog, queue: evaluationQueue });
@@ -260,6 +276,7 @@ export function buildServer(opts: ServerOptions) {
     prefix: "/v1",
     eventLog,
     sessions: store,
+    ...(maintenance ? { maintenance } : {}),
     evaluationQueue,
     ...(opts.consentStore ? { consentStore: opts.consentStore } : {}),
     ...(opts.deletionStore ? { deletionStore: opts.deletionStore } : {}),
@@ -274,16 +291,19 @@ export function buildServer(opts: ServerOptions) {
   return app;
 }
 
-export async function start(): Promise<void> {
+export async function createConfiguredServer(defer?: ServerOptions["defer"]) {
+  const hosted = Boolean(defer);
   // Before anything reads process.env. Called here rather than at import time
   // so importing this module from a test does not pull in a personal .env.local.
-  const env = loadEnv();
+  const env = hosted ? { loaded: [], applied: [] } : loadEnv();
   const config = runtimeConfig(process.env);
   const authenticator = authenticatorFromEnv(process.env);
 
   // Problems load at boot and fail loudly: a content bug should stop a start,
   // not surface mid-interview.
-  const bank = await loadProblemBank(PROBLEMS_ROOT);
+  const hostedBank = ["vercel-content/problems", "apps/api/vercel-content/problems"]
+    .map((path) => join(process.cwd(), path)).find(existsSync);
+  const bank = await loadProblemBank(hosted ? hostedBank ?? PROBLEMS_ROOT : PROBLEMS_ROOT);
   if (bank.length === 0) throw new Error("CONFIGURATION_INVALID: content/problems is empty");
 
   const apiKey = geminiApiKeyFromEnv();
@@ -317,7 +337,7 @@ export async function start(): Promise<void> {
   // development it must not: the interview runs in memory and says so loudly.
   let storageFallback: string | undefined;
   const durableStorage = databaseUrl
-    ? await createSupabaseStorage(databaseUrl, undefined, config.admission, config.production).catch((error: unknown) => {
+    ? await createSupabaseStorage(databaseUrl, undefined, config.admission, config.production && !hosted).catch((error: unknown) => {
         if (config.production) throw error;
         storageFallback = error instanceof Error ? error.message : "STORAGE_UNAVAILABLE";
         return undefined;
@@ -326,6 +346,7 @@ export async function start(): Promise<void> {
   const identityAdmin = identityAdminFromEnv(process.env);
 
   const app = buildServer({
+    ...(defer ? { defer } : {}),
     bank,
     logger: true,
     production: config.production,
@@ -356,7 +377,6 @@ export async function start(): Promise<void> {
     ...(alertSink ? { alertSink } : {}),
     ...(durableStorage ?? {}),
   });
-  const port = config.port;
 
   // Names only, never values.
   app.log.info({ files: env.loaded, vars: env.applied }, "environment loaded");
@@ -376,7 +396,12 @@ export async function start(): Promise<void> {
   if (!sandbox && predicted) {
     app.log.warn("No Judge0 sandbox reachable: test results are PREDICTED by a model, not executed, and are labelled so.");
   }
-  await app.listen({ port, host: "0.0.0.0" });
+  return { app, config };
+}
+
+export async function start(): Promise<void> {
+  const { app, config } = await createConfiguredServer();
+  await app.listen({ port: config.port, host: "0.0.0.0" });
 
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals) => {
@@ -398,7 +423,7 @@ export async function start(): Promise<void> {
 }
 
 const entry = (process.argv[1] ?? "").replace(/\\/g, "/");
-if (entry.endsWith("src/index.ts") || entry.endsWith("dist/index.js")) {
+if (process.env["VERCEL"] !== "1" && (entry.endsWith("src/index.ts") || entry.endsWith("dist/index.js"))) {
   start().catch((err: unknown) => {
     const message = err instanceof Error ? err.message : "STARTUP_FAILED";
     const safe = message.startsWith("CONFIGURATION_INVALID:") ||

@@ -1,0 +1,21 @@
+# Local credentials, recordings, checkouts and build products must not be uploaded.
+.env*
+**/.env*
+!.env.example
+!**/.env.example
+.git
+.vercel
+.worktrees
+**/node_modules
+**/.next
+**/dist
+**/coverage
+**/test-results
+**/playwright-report
+*.log
+*.pem
+*.key
+*.crt
+*.sql.gz
+backups
+extra

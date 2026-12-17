@@ -30,7 +30,7 @@
   --backdrop: light-dark(#1721375e, #000000a6);
   --transparent: transparent;
   --radius-panel: 14px;
-  --radius-control: 10px;
+  --radius-control: 8px;
   --ease-out: cubic-bezier(.2,.8,.2,1);
   --card-shade: light-dark(#17213726, #00000073);
   --card-highlight: light-dark(#ffffffcc, #ffffff12);

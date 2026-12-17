@@ -37,6 +37,8 @@ import { conversationOf, hasStarted, hintsUsed, latestCode, latestNotes, latestR
  */
 
 export interface InterviewModuleOptions {
+  defer?: (work: Promise<unknown>) => void;
+  maintenance?: Array<() => Promise<void>>;
   store: SessionStore;
   eventLog: EventLog;
   lifecycle?: SessionLifecycle;
@@ -111,8 +113,9 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
         });
       }
       mints.delete(id);
-      void opts.evaluationQueue?.enqueue(id, RUBRIC)
+      const evaluation = opts.evaluationQueue?.enqueue(id, RUBRIC)
         .catch((error: unknown) => app.log.error({ sessionId: id, errorType: error instanceof Error ? error.name : typeof error }, "report enqueue failed"));
+      if (evaluation) opts.defer?.(evaluation);
       return session;
     })().finally(() => finalizing.delete(id));
     finalizing.set(id, work);
@@ -122,10 +125,10 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
   // Sessions whose time has run out are closed by the server, not by the browser.
   let sweeping = false;
   let sweepFailures = 0;
-  const sweep = setInterval(() => {
+  async function sweepExpired() {
     if (sweeping) return;
     sweeping = true;
-    void (async () => {
+    await (async () => {
       const due = await store.dueForCompletion(new Date().toISOString());
       sweepFailures = 0;
       for (const session of due) {
@@ -138,9 +141,13 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
       sweepFailures += 1;
       if (sweepFailures === 1 || sweepFailures % 12 === 0) opts.onCompletionDiscoveryFailure?.(sweepFailures);
     }).finally(() => { sweeping = false; });
-  }, 5_000);
-  sweep.unref();
-  app.addHook("onClose", async () => { clearInterval(sweep); });
+  }
+  if (opts.maintenance) opts.maintenance.push(sweepExpired);
+  else {
+    const sweep = setInterval(() => { void sweepExpired(); }, 5_000);
+    sweep.unref();
+    app.addHook("onClose", async () => { clearInterval(sweep); });
+  }
 
   async function snapshot(session: InterviewSession, events?: SessionEvent[]): Promise<RoomSnapshot | null> {
     const pin = session.live;
@@ -184,6 +191,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     try {
       let session = await store.findByIdempotencyKey(userId, idempotencyKey);
       if (!session) {
+        if (opts.maintenance) await sweepExpired();
         // Refuse before spending model calls on a problem nobody will see.
         const active = (await store.listForUser(userId, 20)).find((s) => !s.endedAt);
         if (active && opts.lifecycle) {
@@ -293,8 +301,11 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
   });
 
   app.get("/interview-sessions/:id", async (req, reply) => {
-    const session = await store.get((req.params as { id: string }).id);
+    let session = await store.get((req.params as { id: string }).id);
     if (!session) return reply.code(404).send({ error: "UNKNOWN_SESSION" });
+    if (opts.maintenance && session.startedAt && !session.endedAt && remainingSeconds(session, Date.now()) === 0) {
+      session = await finalize(session.id);
+    }
     const room = await snapshot(session);
     // Sessions created before the live rebuild have no pinned problem to show.
     if (!room) return reply.code(410).send({ error: "LEGACY_SESSION", ended: Boolean(session.endedAt) });

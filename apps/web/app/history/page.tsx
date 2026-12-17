@@ -4,7 +4,7 @@ import { Navigation, Footer } from "../../components/Shell";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Skeleton } from "../../components/ui/Primitives";
 import { usePreferences } from "../../components/Preferences";
-import { AccountMenu } from "../../components/AccountMenu";
+import { Icon } from "../../components/ui/Icon";
 import { apiFetch, SignInRequired } from "../../lib/api-client";
 
 interface SessionSummary {
@@ -145,151 +145,141 @@ export default function HistoryPage() {
     }
   }
 
+  // Real month groups, in the order the API returned the sessions.
+  const monthOf = (iso: string) => new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(new Date(iso));
+  const groups: Array<{ month: string; sessions: SessionSummary[] }> = [];
+  for (const session of sessions) {
+    const month = monthOf(session.createdAt);
+    const group = groups.at(-1);
+    if (group && group.month === month) group.sessions.push(session);
+    else groups.push({ month, sessions: [session] });
+  }
+  const day = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const hour = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+
   return (
     <section className={styles.page}>
       <Navigation />
-      <div className="history-shell">
-        <nav className="history-nav">
-          <a href="/" className="brand">
-            <span className="brand-mark">ML</span>
-            <span className="brand-name">Master Leeter</span>
-          </a>
-          <AccountMenu />
-        </nav>
-        <header className="history-heading" data-enter>
-          <div>
-            <div className="eyebrow">Your practice record</div>
-            <h1>Interview history</h1>
-          </div>
-          <a className="primary-button" href="/start">
-            New interview <span>→</span>
-          </a>
-        </header>
+      <header className={styles.head} data-enter>
+        <div>
+          <h1>History</h1>
+          <p>Every interview on this account. Export or delete any of them here.</p>
+        </div>
+        <a className="primary-button" href="/start">
+          New interview <Icon name="arrow" />
+        </a>
+      </header>
 
+      {pendingDelete && (
+        <div className={styles.notice} role="status">
+          <span>This interview will be permanently deleted in five seconds.</span>
+          <button className="secondary-button" onClick={undoDelete}>
+            Undo deletion
+          </button>
+        </div>
+      )}
+
+      <section aria-busy={loading} aria-label="Interview history">
         {error && (
-          <div className="error-banner" role="alert">
-            {error}
-          </div>
-        )}
-        {pendingDelete && (
-          <div className="undo-banner">
-            This interview will be permanently deleted in five seconds.{" "}
-            <button className="secondary-button" onClick={undoDelete}>
-              Undo deletion
-            </button>
+          <div className="error-banner" role="alert" style={{ marginBottom: 16 }}>
+            {error}{" "}
+            {sessions.length === 0 && (
+              <button className="secondary-button" onClick={() => void load()}>
+                Retry
+              </button>
+            )}
           </div>
         )}
         {!loading && sessions.length === 0 && !error && (
-          <section className="history-empty" data-card="quiet" data-enter>
+          <div className={styles.state}>
             <h2>No interviews yet.</h2>
             <p>Your active and completed interviews will appear here.</p>
-            <a className="secondary-button" href="/start">
-              Configure your first interview
-            </a>
-          </section>
+            <div className="button-row">
+              <a className="secondary-button" href="/start">
+                Set up your first interview
+              </a>
+            </div>
+          </div>
         )}
 
-        <section
-          className="history-list"
-          aria-busy={loading}
-          aria-label="Interview history"
-        >
-          {sessions.map((session, index) => {
-            const completed = Boolean(session.endedAt);
-            const destination = completed
-              ? `/report/${session.sessionId}`
-              : `/interview/${session.sessionId}`;
-            const month = new Intl.DateTimeFormat(undefined, {
-              month: "long",
-              year: "numeric",
-            }).format(new Date(session.createdAt));
-            const previous = sessions[index - 1];
-            return (
-              <div key={session.sessionId}>
-                {(!previous ||
-                  month !==
-                    new Intl.DateTimeFormat(undefined, {
-                      month: "long",
-                      year: "numeric",
-                    }).format(new Date(previous.createdAt))) && (
-                  <h2 className="history-month">{month}</h2>
-                )}
-                <article className="history-card" data-card data-enter>
-                  <div>
-                    <span
-                      className={`history-status ${completed ? "complete" : "active"}`}
-                    >
-                      {completed ? "Completed" : "In progress"}
-                    </span>
-                    <h2>
-                      {session.format === "CHAT" ? "Chat" : "Voice"} interview
-                      {session.style ? ` · ${session.style.toLowerCase()}` : ""}
-                    </h2>
-                    <p>
-                      {new Intl.DateTimeFormat(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      }).format(new Date(session.createdAt))}
-                    </p>
-                  </div>
-                  <div className="history-meta">
-                    <span>
-                      {completed
-                        ? session.format === "CHAT" ? "Conversation saved" : "Report ready or processing"
-                        : `${Math.ceil(session.remainingSeconds / 60)} min remaining`}
-                    </span>
-                    <span className="meta-mono">
-                      {session.sessionId.slice(0, 8).toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="history-actions">
-                    <a className="secondary-button" href={destination}>
-                      {completed ? session.format === "CHAT" ? "View conversation" : "View report" : "Resume"} <span>→</span>
-                    </a>
-                    <button
-                      className="ghost-button"
-                      aria-label={`Export interview ${session.sessionId.slice(0, 8)}`}
-                      disabled={busyId === session.sessionId}
-                      onClick={() => void download(session.sessionId)}
-                    >
-                      Export
-                    </button>
-                    {completed && (
-                      <button
-                        className="ghost-button danger-button"
-                        aria-label={`Delete interview ${session.sessionId.slice(0, 8)}`}
-                        disabled={
-                          busyId === session.sessionId ||
-                          pendingDelete === session.sessionId
-                        }
-                        onClick={() => queueDelete(session.sessionId)}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
-                </article>
+        <div className={styles.months}>
+          {groups.map((group) => (
+            <section key={group.month} className={styles.month} aria-label={group.month}>
+              <h2>{group.month}</h2>
+              <ol className={styles.ledger}>
+                {group.sessions.map((session) => {
+                  const completed = Boolean(session.endedAt);
+                  const reference = session.sessionId.slice(0, 8).toUpperCase();
+                  const queued = pendingDelete === session.sessionId;
+                  const working = busyId === session.sessionId;
+                  const created = new Date(session.createdAt);
+                  return (
+                    <li key={session.sessionId} className={styles.entry} data-pending={queued || working} aria-busy={working}>
+                      <time className={styles.entryDate} dateTime={session.createdAt}>
+                        {day.format(created)} <span>{hour.format(created)}</span>
+                      </time>
+                      <span className={styles.entryKind}>
+                        <Icon name={session.format === "CHAT" ? "notes" : "mic"} />
+                        <span>
+                          {session.format === "CHAT" ? "Chat" : "Voice"} interview
+                          {session.style ? ` · ${session.style.toLowerCase()}` : ""}
+                        </span>
+                      </span>
+                      <span className={styles.entryState} data-active={!completed}>
+                        <strong>{queued ? "Queued for deletion" : working ? "Working…" : completed ? "Completed" : "In progress"}</strong>
+                        <span>
+                          {completed
+                            ? session.format === "CHAT" ? "Conversation saved" : "Report ready or processing"
+                            : `${Math.ceil(session.remainingSeconds / 60)} min remaining`}{" "}
+                          · <span className={styles.ref}>{reference}</span>
+                        </span>
+                      </span>
+                      <span className={styles.entryActions}>
+                        <button
+                          aria-label={`Export interview ${reference}`}
+                          disabled={working}
+                          onClick={() => void download(session.sessionId)}
+                        >
+                          Export
+                        </button>
+                        {completed && (
+                          <button
+                            data-danger
+                            aria-label={`Delete interview ${reference}`}
+                            disabled={working || queued}
+                            onClick={() => queueDelete(session.sessionId)}
+                          >
+                            Delete
+                          </button>
+                        )}
+                        <a href={completed ? `/report/${session.sessionId}` : `/interview/${session.sessionId}`}>
+                          {completed ? session.format === "CHAT" ? "View conversation" : "View report" : "Resume"} <Icon name="arrow" />
+                        </a>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
+        </div>
+        {loading && (
+          <div className={styles.loadingRows}>
+            <span className="sr-only">Loading interview history…</span>
+            {[0, 1, 2].map((row) => (
+              <div key={row}>
+                <Skeleton height={18} width="38%" />
+                <Skeleton height={18} width="20%" />
               </div>
-            );
-          })}
-          {loading && (
-            <div className="history-loading">
-              <span className="sr-only">Loading interview history…</span>
-              <Skeleton />
-              <Skeleton />
-              <Skeleton />
-            </div>
-          )}
-        </section>
-        {cursor && !loading && (
-          <button
-            className="secondary-button history-more"
-            onClick={() => void load(cursor)}
-          >
-            Load older interviews
-          </button>
+            ))}
+          </div>
         )}
-      </div>
+      </section>
+      {cursor && !loading && (
+        <button className={`secondary-button ${styles.more}`} onClick={() => void load(cursor)}>
+          Load older interviews
+        </button>
+      )}
       <Footer />
     </section>
   );

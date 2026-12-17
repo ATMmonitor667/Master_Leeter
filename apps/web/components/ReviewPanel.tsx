@@ -40,29 +40,33 @@ export function ReviewPanel({ sessionId }: { sessionId: string }) {
   return (
     <>
       {available && (
-        <section className={s.panel} data-card="signal quiet" aria-labelledby="professor">
+        <section className={s.review} aria-labelledby="professor">
           <h2 id="professor">Review with a professor</h2>
           <p className={s.help}>A teaching conversation about this interview: what worked, where the reasoning slipped, and a strong solution. It does not change your scores.</p>
-          {turns.map((turn) => (
-            <div key={turn.requestId} className={s.turn}>
-              {turn.question && <p className={s.question}>{turn.question}</p>}
-              <p className={s.reply}>{turn.reply}</p>
-            </div>
-          ))}
+          {turns.length > 0 && (
+            <ol className={s.thread}>
+              {turns.map((turn) => (
+                <li key={turn.requestId} className={s.turn}>
+                  {turn.question && <p className={s.question}><small>You asked</small>{turn.question}</p>}
+                  <p className={s.reply}>{turn.reply}</p>
+                </li>
+              ))}
+            </ol>
+          )}
           {error && <p role="alert" className={s.error}>{error}</p>}
           {turns.length === 0 ? (
-            <Button variant="primary" loading={busy} onClick={() => void ask("")}>{busy ? "Preparing the debrief…" : "Get the debrief"}</Button>
+            <div><Button variant="primary" loading={busy} busyLabel="Preparing the debrief…" onClick={() => void ask("")}>Get the debrief</Button></div>
           ) : (
-            <form className={s.ask} onSubmit={(event) => { event.preventDefault(); if (question.trim()) void ask(question.trim()); }}>
-              <input value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={4_000}
-                placeholder="Ask about this interview" aria-label="Ask the professor about this interview" />
-              <Button type="submit" loading={busy} disabled={!question.trim()}>Ask</Button>
+            <form className={s.ask} onSubmit={(event) => { event.preventDefault(); if (question.trim() && !busy) void ask(question.trim()); }}>
+              <label htmlFor="professor-question">Ask about this interview</label>
+              <input id="professor-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={4_000} />
+              <Button type="submit" loading={busy} busyLabel="Asking…" disabled={!question.trim()}>Ask</Button>
             </form>
           )}
         </section>
       )}
       {transcript.length > 0 && (
-        <details className={s.panel} data-card="quiet">
+        <details className={s.transcriptPanel}>
           <summary><h2>Transcript</h2><small>{transcript.length} turns</small></summary>
           <ol className={s.transcript}>
             {transcript.map((entry) => (

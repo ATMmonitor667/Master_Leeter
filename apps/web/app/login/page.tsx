@@ -86,26 +86,21 @@ export default function LoginPage() {
       setBusy(false);
     }
   }
+  // Three real stages, each named: entering an email, verifying a code, and a request in flight.
+  const stage = busy ? (sent ? "Verifying your code" : "Sending your code") : sent ? "Step 2 of 2 · Verify" : "Step 1 of 2 · Email";
   return (
-    <section className={styles.page}>
+    <section className={`${styles.page} ${styles.narrow}`}>
       <Navigation />
-      <div className="auth-shell">
-        <a href="/" className="brand">
-          <span className="brand-mark">ML</span>Master Leeter
-        </a>
-        <section className="setup-card auth-card" data-card="signal quiet" data-enter aria-labelledby="login-title">
-          <div className="eyebrow">Your next interview starts here</div>
-          <h1 id="login-title">
-            {sent
-              ? "Check your inbox."
-              : "A little practice. A lot more confidence."}
-          </h1>
+      <div className={styles.auth}>
+        <section className={styles.authCard} data-card="feature" data-enter aria-labelledby="login-title">
+          <p className={styles.authStage} aria-live="polite">{stage}</p>
+          <h1 id="login-title">{sent ? "Check your inbox" : "Sign in"}</h1>
           <p>
             {sent
               ? `Enter the sign-in code sent to ${email}. Check your spam folder too.`
               : "Sign in with an email code to keep your interviews private. No password to remember."}
           </p>
-          <form onSubmit={submit} className="auth-form">
+          <form onSubmit={submit} className={styles.authForm}>
             <label htmlFor="email">Email address</label>
             <input
               id="email"
@@ -139,15 +134,15 @@ export default function LoginPage() {
                 {message}
               </p>
             )}
-            <button className="primary-button" disabled={busy}>
+            <button className="primary-button" disabled={busy} aria-busy={busy}>
               {busy
-                ? "One moment…"
+                ? sent ? "Verifying…" : "Sending…"
                 : sent
-                  ? "Continue to Master Leeter →"
-                  : "Send my sign-in code →"}
+                  ? "Continue to Master Leeter"
+                  : "Send my sign-in code"}
             </button>
             {sent && (
-              <>
+              <div className="button-row">
                 <button
                   type="button"
                   className="secondary-button"
@@ -185,13 +180,14 @@ export default function LoginPage() {
                 >
                   Use another email
                 </button>
-              </>
+              </div>
             )}
           </form>
-          <p className="auth-caption">
+          <p className={styles.authSmall}>
             Your code expires. Only enter it on Master Leeter.
           </p>
         </section>
+        <div className={styles.authArt} data-grid aria-hidden="true"><i /><i /></div>
       </div>
       <Footer />
     </section>

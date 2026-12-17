@@ -1,6 +1,5 @@
 import styles from "../Screens.module.css";
 import { Navigation, Footer } from "../../components/Shell";
-import { AccountMenu } from "../../components/AccountMenu";
 
 const items = [
   [
@@ -39,22 +38,15 @@ const items = [
 
 export default function FaqPage() {
   return (
-    <section className={styles.page}>
+    <section className={`${styles.page} ${styles.narrow}`}>
       <Navigation />
-      <div className="policy-shell">
-        <nav className="history-nav">
-          <a href="/" className="brand">
-            <span className="brand-mark">ML</span>
-            <span className="brand-name">Master Leeter</span>
-          </a>
-          <AccountMenu />
-        </nav>
+      <div className={styles.prose}>
         <header data-enter>
           <div className="eyebrow">Free capped beta</div>
           <h1>What to expect.</h1>
           <p>Clear limits make practice more useful.</p>
         </header>
-        <div className="faq-list" data-accordion>
+        <div className={styles.faqList} data-accordion>
           {items.map(([question, answer]) => (
             <details key={question}>
               <summary>{question}</summary>

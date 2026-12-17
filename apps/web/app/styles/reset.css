@@ -19,8 +19,13 @@
   }
   button {
     cursor: pointer;
+    background: none;
+    border: 0;
   }
   button:disabled {
     cursor: not-allowed;
+  }
+  [hidden] {
+    display: none !important;
   }
 }

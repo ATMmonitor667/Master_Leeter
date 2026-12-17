@@ -7,12 +7,14 @@ export default function ErrorPage({ reset }: { reset: () => void }) {
         Keep this tab open if an interview was in progress. Some edits may still
         be waiting to save.
       </p>
-      <button className="primary-button" onClick={reset}>
-        Try again
-      </button>{" "}
-      <a className="secondary-button" href="/history">
-        Open history
-      </a>
+      <div className="button-row">
+        <button className="primary-button" onClick={reset}>
+          Try again
+        </button>
+        <a className="text-link" href="/history">
+          Open history
+        </a>
+      </div>
     </section>
   );
 }

@@ -33,13 +33,13 @@
     align-items: center;
     justify-content: center;
     min-height: 40px;
-    border-radius: 8px;
+    border-radius: var(--radius-control);
     padding: 8px 16px;
     border: 1px solid var(--border);
     font-weight: 500;
     font-size: 14px;
     text-decoration: none;
-    transition: background var(--fast) var(--ease);
+    white-space: nowrap;
   }
   .primary-button {
     background: var(--accent);
@@ -135,9 +135,39 @@
     align-items: center;
   }
   .error-page {
-    max-width: 720px;
-    margin: 80px auto;
-    padding: 24px;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 96px 24px;
+  }
+  .error-page p {
+    color: var(--muted);
+    max-width: 60ch;
+  }
+  .button-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .mono {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (pointer: coarse) {
+    .primary-button,
+    .secondary-button,
+    .ghost-button,
+    .danger-button {
+      min-height: 44px;
+    }
   }
   @media (max-width: 700px) {
     .account-email {

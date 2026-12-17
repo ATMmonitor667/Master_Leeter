@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AccountMenu } from "./AccountMenu";
+import { NavLinks } from "./NavLinks";
 import { ThemeToggle } from "./Preferences";
 import s from "./Shell.module.css";
 export function Brand() {
@@ -27,11 +28,9 @@ export function Navigation() {
   return (
     <nav className={s.nav} aria-label="Main">
       <Brand />
-      <div className={s.links}>
-        <Link href="/dashboard">Dashboard</Link>
-        <Link href="/history">History</Link>
-        <Link href="/support">Help</Link>
-        <ThemeToggle />
+      <NavLinks />
+      <div className={s.tools}>
+        <span className={s.wide}><ThemeToggle /></span>
         <AccountMenu />
       </div>
     </nav>

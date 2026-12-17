@@ -2,11 +2,11 @@
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CueKind, RoomSnapshot, RunReport, Speaker } from "@master-leeter/contracts";
-import { CodeEditor } from "../../../components/CodeEditor";
+import { CodeEditor, type EditorStatus } from "../../../components/CodeEditor";
 import { Brand } from "../../../components/Shell";
 import { ThemeToggle } from "../../../components/Preferences";
 import { InterviewerSignal, type SignalState } from "../../../components/signal/InterviewerSignal";
-import { Button, Dialog } from "../../../components/ui/Primitives";
+import { Button, Dialog, TabPanel, Tabs } from "../../../components/ui/Primitives";
 import { Icon } from "../../../components/ui/Icon";
 import { SignInRequired } from "../../../lib/api-client";
 import { LiveSession, type LiveState } from "../../../lib/live/live-session";
@@ -16,17 +16,22 @@ import s from "./Room.module.css";
 /**
  * The interview room. One room for both formats:
  *
- *   left rail   voice: presence orb, live captions, transcript
+ *   left rail   voice: the interviewer signal, live captions, transcript
  *               chat:  message thread and composer
- *   right       problem card, code editor, test results
+ *   right       problem, code editor (the largest surface), tests and notes
  *
  * In a voice interview the browser talks straight to the realtime model; this
- * page only renders what that conversation reports.
+ * page only renders what that conversation reports. Nothing here decides
+ * whether the interviewer speaks, and no presentation delays or changes state.
  */
 
 interface Line { id: string; speaker: Speaker; text: string; pending?: boolean }
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+const BOTTOM_TABS = [{ id: "tests", label: "Tests" }, { id: "notes", label: "Notes" }] as const;
+type BottomTab = (typeof BOTTOM_TABS)[number]["id"];
+/** How close to the end of the transcript still counts as following it. */
+const FOLLOW_PX = 48;
 
 export default function InterviewRoom({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
@@ -36,6 +41,8 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
 
   const [code, setCode] = useState("");
   const revision = useRef(0);
+  /** The highest revision the API has acknowledged storing (snapshot, a run, or a chat turn). */
+  const [savedRevision, setSavedRevision] = useState(0);
   const [notes, setNotes] = useState("");
   const [run, setRun] = useState<RunReport | null>(null);
   const [running, setRunning] = useState(false);
@@ -43,7 +50,8 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
   const [started, setStarted] = useState(false);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [showProblem, setShowProblem] = useState(true);
-  const [bottomTab, setBottomTab] = useState<"tests" | "notes">("tests");
+  const [bottomTab, setBottomTab] = useState<BottomTab>("tests");
+  const [bottomOpen, setBottomOpen] = useState(true);
   const [mobileTab, setMobileTab] = useState<"talk" | "code">("talk");
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -80,6 +88,7 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
       setCode(snapshot.code?.text ?? snapshot.problem.starterCode);
       revision.current = snapshot.code?.revision ?? 0;
       sentRevision.current = snapshot.code?.revision ?? -1;
+      setSavedRevision(snapshot.code?.revision ?? 0);
       setNotes(snapshot.notes);
       setRun(snapshot.lastRun);
       setRemaining(snapshot.remainingSeconds);
@@ -137,12 +146,14 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
 
   const runTests = useCallback(async () => {
     if (running) return;
-    setRunning(true); setNotice(null); setBottomTab("tests");
+    setRunning(true); setNotice(null); setBottomTab("tests"); setBottomOpen(true);
     try {
       const report = await roomApi.run(sessionId, code, revision.current);
       setRun(report);
+      // The run stored this revision.
+      setSavedRevision((saved) => Math.max(saved, report.revision));
       if (isVoice) live.current?.runFinished(report.summary);
-      else sentRevision.current = revision.current; // the run stored this revision
+      else sentRevision.current = revision.current;
     } catch (error) { setNotice(fail(error) || null); }
     finally { setRunning(false); }
   }, [running, sessionId, code, isVoice, fail]);
@@ -161,11 +172,12 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
     ]);
     try {
       const attach = revision.current !== sentRevision.current && code.trim() !== "";
+      const attached = revision.current;
       const snapshot = await roomApi.chat(sessionId, {
         requestId, text, ...(cue ? { cue } : {}),
-        ...(attach ? { code: { revision: revision.current, text: code } } : {}),
+        ...(attach ? { code: { revision: attached, text: code } } : {}),
       }, (piece) => setThread((lines) => lines.map((line) => line.id === replyId ? { ...line, text: line.text + piece } : line)));
-      if (attach) sentRevision.current = revision.current;
+      if (attach) { sentRevision.current = attached; setSavedRevision((saved) => Math.max(saved, attached)); }
       retryTurn.current = null;
       setThread(snapshot.transcript.map((t) => ({ id: `s${t.seq}`, speaker: t.speaker, text: t.text })));
       setStarted(snapshot.started);
@@ -209,21 +221,48 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
     }
   }
 
-  // Ctrl+M toggles "thinking quietly"; Ctrl+Enter runs the tests.
+  // Ctrl/Cmd+M toggles the microphone; Ctrl/Cmd+Enter runs the tests, from the
+  // editor too. The message and notes fields keep Enter for themselves.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
-      if (event.key.toLowerCase() === "m" && live.current && voice) { event.preventDefault(); live.current.setMuted(!voice.muted); }
-      if (event.key === "Enter" && !(event.target instanceof HTMLTextAreaElement)) { event.preventDefault(); void runTests(); }
+      if (event.key.toLowerCase() === "m" && live.current && voice) { event.preventDefault(); live.current.setMuted(!voice.muted); return; }
+      if (event.key !== "Enter") return;
+      const target = event.target;
+      if (target instanceof HTMLTextAreaElement && !target.closest(".monaco-editor")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void runTests();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [voice, runTests]);
 
   const levels = useMemo(() => () => live.current?.levels() ?? { input: 0, output: 0 }, []);
-  const scroller = useRef<HTMLDivElement>(null);
   const lines: Line[] = isVoice ? (voice?.lines ?? []) : thread;
-  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [lines.length, voice?.caption?.text, thread.at(-1)?.text]);
+
+  // The transcript follows the end only while the reader is already there.
+  const scroller = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [behind, setBehind] = useState(false);
+  const onScroll = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    following.current = element.scrollHeight - element.scrollTop - element.clientHeight < FOLLOW_PX;
+    if (following.current) setBehind(false);
+  }, []);
+  const jumpToLatest = useCallback(() => {
+    const element = scroller.current;
+    following.current = true;
+    setBehind(false);
+    element?.scrollTo({ top: element.scrollHeight });
+  }, []);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    if (following.current) element.scrollTo({ top: element.scrollHeight });
+    else if (element.scrollHeight > element.clientHeight) setBehind(true);
+  }, [lines.length, voice?.caption?.text, thread.at(-1)?.text]);
 
   if (loadError) {
     return (
@@ -238,27 +277,51 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
   if (!room) return <div className={s.blocked} aria-busy="true"><Brand /><p>Opening the room…</p></div>;
 
   const status: SignalState = voice?.status ?? "idle";
+  const muted = voice?.muted ?? false;
   const connected = isVoice ? ["ready", "listening", "thinking", "speaking"].includes(status) : true;
+  const minutes = Math.round(room.expectedSeconds / 60);
+  const low = liveStarted && remaining <= 300;
+  const last = liveStarted && remaining <= 60;
+
+  const rev = revision.current;
+  const acknowledged = Math.max(savedRevision, voice?.savedRevision ?? -1);
+  const editorStatus: EditorStatus = rev === 0 ? null : { kind: rev <= acknowledged ? "saved" : "edited", revision: rev };
+
+  // Why the conversation actions are unavailable, in words.
+  const blockedReason = !liveStarted ? null
+    : isVoice && status === "reconnecting" ? "Reconnecting voice. Hints and typed messages resume when it is back; your code stays editable."
+      : isVoice && !connected ? "Voice is not connected. Reconnect above to ask for a hint or type a message."
+        : busy ? "Waiting for the interviewer’s reply."
+          : hintsLeft === 0 ? `All ${room.hintsAllowed} hints for the ${room.style.toLowerCase()} style are used.`
+            : null;
+  const lastIndex = lines.length - 1;
+  const caption = isVoice ? voice?.caption ?? null : null;
 
   return (
     <div className={s.room} data-mobile={mobileTab} data-speaking={status === "speaking"}>
+      <h1 className="sr-only">Interview room</h1>
       <header className={s.top}>
         <div className={s.topLeft}>
           <Brand />
           <span className={s.badge}>{isVoice ? "Voice" : "Chat"} · {room.style.toLowerCase()}</span>
+          {/* A compact, visual-only copy for when the conversation rail is hidden. */}
+          {isVoice && mobileTab === "code" && (
+            <span className={s.compactSignal}><InterviewerSignal state={status} muted={muted} size={22} levels={levels} compact /></span>
+          )}
         </div>
-        {isVoice && <div className={s.topCenter}><InterviewerSignal state={status} levels={levels} /></div>}
         <div className={s.topRight}>
-          <div className={s.timer} aria-label={`${Math.floor(remaining / 60)} minutes ${remaining % 60} seconds remaining`}>
-            <span>{clock(remaining)}</span><small>{liveStarted ? "remaining" : "not started"}</small>
+          <div className={s.timer} role="timer" data-level={last ? "last" : low ? "low" : undefined}
+            aria-label={`${Math.floor(remaining / 60)} minutes ${remaining % 60} seconds remaining`}>
+            <span>{clock(remaining)}</span>
+            <small>{!liveStarted ? "not started" : last ? "final minute" : low ? "under 5 min" : "remaining"}</small>
           </div>
           {isVoice && voice && connected && (
-            <Button size="sm" variant={voice.muted ? "primary" : "secondary"} aria-pressed={voice.muted}
-              onClick={() => live.current?.setMuted(!voice.muted)} title="Stop sending audio so you can think aloud privately (Ctrl+M)">
-              <Icon name={voice.muted ? "mic-off" : "mic"} /> {voice.muted ? "Thinking quietly" : "Mic on"}
+            <Button size="sm" variant={muted ? "primary" : "secondary"} aria-pressed={muted}
+              onClick={() => live.current?.setMuted(!muted)} title="Stop sending audio so you can think aloud privately (Ctrl+M)">
+              <Icon name={muted ? "mic-off" : "mic"} /> <span className={s.optional}>{muted ? "Mic muted" : "Mic on"}</span>
             </Button>
           )}
-          <ThemeToggle />
+          <span className={s.themeSlot}><ThemeToggle /></span>
           <Button size="sm" variant="danger" onClick={() => setConfirmEnd(true)}>End</Button>
         </div>
       </header>
@@ -276,7 +339,7 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
         <aside className={s.rail} aria-label="Conversation">
           {isVoice && (
             <div className={s.presence}>
-              <InterviewerSignal state={status} size={88} levels={levels} showHelper />
+              <InterviewerSignal state={status} muted={muted} size={64} levels={levels} />
               {(status === "idle" || status === "failed") && (
                 <div className={s.join}>
                   {voice?.error && <p role="alert" className={s.error}>{voice.error}</p>}
@@ -289,7 +352,7 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
               {status === "ready" && (
                 <div className={s.join}>
                   <Button variant="primary" size="lg" onClick={() => { live.current?.begin(); }}>Start interview</Button>
-                  <small>The interviewer will greet you and present the problem. The {Math.round(room.expectedSeconds / 60)}-minute clock starts now.</small>
+                  <small>The interviewer will greet you and present the problem. The {minutes}-minute clock starts now.</small>
                 </div>
               )}
               {voice?.stalled && (
@@ -298,41 +361,51 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
             </div>
           )}
 
-          <div className={s.thread} ref={scroller} tabIndex={0} aria-label="Transcript" aria-live="off">
-            {!lines.length && !voice?.caption && (
-              <p className={s.empty}>
-                {isVoice ? "What you and the interviewer say appears here." : started ? "" : "Press Start to receive the problem."}
-              </p>
-            )}
-            {lines.map((line) => (
-              <div key={line.id} className={s.line} data-speaker={line.speaker}>
-                <small>{line.speaker === "INTERVIEWER" ? "Interviewer" : "You"}</small>
-                <p>{line.text || (line.pending ? <span className={s.typing} aria-label="Interviewer is typing"><i /><i /><i /></span> : null)}</p>
-              </div>
-            ))}
-            {isVoice && voice?.caption && (
-              <div className={s.line} data-speaker={voice.caption.speaker} data-live="true">
-                <small>{voice.caption.speaker === "INTERVIEWER" ? "Interviewer" : "You"}</small>
-                <p>{voice.caption.text}</p>
-              </div>
-            )}
+          <div className={s.threadWrap}>
+            <div className={s.thread} ref={scroller} onScroll={onScroll} tabIndex={0} role="group" aria-label="Transcript" aria-live="off">
+              {!lines.length && !caption && (
+                <p className={s.empty}>
+                  {isVoice ? "What you and the interviewer say appears here." : started ? "" : "Press Start to receive the problem."}
+                </p>
+              )}
+              <ol className={s.turns}>
+                {lines.map((line, index) => (
+                  <li key={line.id} className={s.line} data-speaker={line.speaker}
+                    data-current={index === lastIndex && !caption ? "true" : undefined}
+                    data-fresh={line.id.startsWith("c-") || line.id.startsWith("r-") ? "true" : undefined}>
+                    <small>{line.speaker === "INTERVIEWER" ? "Interviewer" : "You"}</small>
+                    <p>{line.text || (line.pending ? <span className={s.typing} role="img" aria-label="Interviewer is typing"><i /><i /><i /></span> : null)}</p>
+                  </li>
+                ))}
+                {caption && (
+                  <li key={`live-${caption.speaker}`} className={s.line} data-speaker={caption.speaker} data-live="true" data-current="true" data-fresh="true">
+                    <small>{caption.speaker === "INTERVIEWER" ? "Interviewer" : "You"}</small>
+                    <p>{caption.text}</p>
+                  </li>
+                )}
+              </ol>
+            </div>
+            {behind && <button className={s.jump} onClick={jumpToLatest}><Icon name="chevron" /> Jump to latest</button>}
           </div>
 
           {!isVoice && !started && (
             <div className={s.join}>
               {chatError && <p role="alert" className={s.error}>{chatError}</p>}
-              <Button variant="primary" size="lg" loading={busy} onClick={() => void chatTurn("", "START", retryTurn.current ?? undefined)}>Start interview</Button>
-              <small>The {Math.round(room.expectedSeconds / 60)}-minute clock starts when the interviewer presents the problem.</small>
+              <Button variant="primary" size="lg" loading={busy} busyLabel="Starting…" onClick={() => void chatTurn("", "START", retryTurn.current ?? undefined)}>Start interview</Button>
+              <small>The {minutes}-minute clock starts when the interviewer presents the problem.</small>
             </div>
           )}
 
           {liveStarted && (
-            <div className={s.chips}>
-              <button onClick={hint} disabled={hintsLeft === 0 || busy || !connected} title="Ask for the next hint">
-                Hint <span>{hintsLeft} left</span>
-              </button>
-              <button onClick={() => sendCue("REPEAT")} disabled={busy || !connected}>Repeat problem</button>
-              <button onClick={() => sendCue("DONE")} disabled={busy || !connected}>I'm done with this part</button>
+            <div className={s.actions}>
+              <div className={s.chips}>
+                <button onClick={hint} disabled={hintsLeft === 0 || busy || !connected} title="Ask for the next hint">
+                  Hint <span>{hintsLeft} left</span>
+                </button>
+                <button onClick={() => sendCue("REPEAT")} disabled={busy || !connected}>Repeat problem</button>
+                <button onClick={() => sendCue("DONE")} disabled={busy || !connected} title="Tell the interviewer you are done with this part">Done</button>
+              </div>
+              {blockedReason && <p className={s.reason}>{blockedReason}</p>}
             </div>
           )}
 
@@ -341,6 +414,7 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
               event.preventDefault();
               const text = draft.trim();
               if (!text) return;
+              following.current = true;
               if (isVoice) { live.current?.typed(text); setDraft(""); }
               else void chatTurn(text);
             }}>
@@ -353,11 +427,11 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
                 placeholder={isVoice ? "Type instead of speaking…" : "Message the interviewer. Enter sends, Shift+Enter adds a line."}
                 aria-label={isVoice ? "Type instead of speaking" : "Message the interviewer"}
                 disabled={!connected}
-                onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+                onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
               <Button type="submit" variant="primary" size="sm" disabled={!draft.trim() || busy || !connected}>Send</Button>
             </form>
           )}
-          {!isVoice && liveStarted && <p className={s.sees}>The interviewer can see your code (rev {revision.current}).</p>}
+          {!isVoice && liveStarted && <p className={s.sees}>The interviewer can see your code (rev {rev}).</p>}
         </aside>
 
         {/* ── Right: problem, code, tests ─────────────────────────────── */}
@@ -367,46 +441,74 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
             if (liveStarted) { setShowProblem(open); try { localStorage.setItem("ml-oral-only", open ? "0" : "1"); } catch { /* not persisted */ } }
           }}>
             <summary>
-              <span>Problem</span>
+              <h2>Problem</h2>
               <small>{liveStarted ? (showProblem ? "Hide for oral-only practice" : "Hidden: oral only. Click to show.") : "Shown once the interview starts"}</small>
             </summary>
             {liveStarted && (
-              <div className={s.problemBody}>
-                <p>{room.problem.writtenBrief}</p>
-                <pre className={s.signature}>{room.problem.starterCode.split("\n")[0]}</pre>
-                {room.problem.constraints.length > 0 && <ul>{room.problem.constraints.map((c, i) => <li key={i}>{c}</li>)}</ul>}
-                <div className={s.examples}>
-                  {room.problem.examples.map((example, i) => (
-                    <div key={i}>
-                      <code>{example.input}</code><span aria-hidden> → </span><code>{example.output}</code>
-                      {example.note && <small>{example.note}</small>}
-                    </div>
-                  ))}
-                </div>
+              <div className={s.problemBody} tabIndex={0} role="region" aria-label="Problem statement">
+                <section>
+                  <h3>Brief</h3>
+                  <p>{room.problem.writtenBrief}</p>
+                </section>
+                <section>
+                  <h3>Signature</h3>
+                  <pre className={s.codeBlock}><code>{room.problem.starterCode.split("\n")[0]}</code></pre>
+                </section>
+                {room.problem.constraints.length > 0 && (
+                  <section>
+                    <h3>Constraints</h3>
+                    <ul>{room.problem.constraints.map((c, i) => <li key={i}>{c}</li>)}</ul>
+                  </section>
+                )}
+                <section>
+                  <h3>Examples</h3>
+                  <ol className={s.examples}>
+                    {room.problem.examples.map((example, i) => (
+                      <li key={i}>
+                        <span className={s.exampleNumber}>{i + 1}</span>
+                        <dl>
+                          <div><dt>Input</dt><dd><pre className={s.codeBlock}><code>{example.input}</code></pre></dd></div>
+                          <div><dt>Expected</dt><dd><pre className={s.codeBlock}><code>{example.output}</code></pre></dd></div>
+                        </dl>
+                        {example.note && <p>{example.note}</p>}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
               </div>
             )}
           </details>
 
           <div className={s.editor}>
-            <CodeEditor value={code} language={room.language} onChange={onCode} saveState="saved" />
+            <CodeEditor value={code} language={room.language} onChange={onCode} status={editorStatus} />
           </div>
 
-          <div className={s.bottom}>
+          <div className={s.bottom} data-open={bottomOpen}>
             <div className={s.bottomBar}>
-              <div role="tablist" className={s.tabs}>
-                <button role="tab" aria-selected={bottomTab === "tests"} onClick={() => setBottomTab("tests")}>Tests</button>
-                <button role="tab" aria-selected={bottomTab === "notes"} onClick={() => setBottomTab("notes")}>Notes</button>
+              <Tabs idBase="work" label="Tests and notes" items={BOTTOM_TABS} value={bottomTab}
+                onChange={(tab) => { setBottomTab(tab); setBottomOpen(true); }} />
+              <div className={s.bottomActions}>
+                <button className={s.collapse} aria-expanded={bottomOpen} aria-controls="work-panels"
+                  aria-label={bottomOpen ? "Collapse tests and notes" : "Expand tests and notes"}
+                  title={bottomOpen ? "Collapse to give the editor more room" : "Expand"}
+                  onClick={() => setBottomOpen((open) => !open)}>
+                  <Icon name="chevron" />
+                </button>
+                <Button size="sm" variant="primary" loading={running} busyLabel="Running…" onClick={() => void runTests()} title="Run the tests (Ctrl+Enter)">
+                  <Icon name="play" /> Run {room.problem.totalTests} tests
+                </Button>
               </div>
-              <Button size="sm" variant="primary" loading={running} onClick={() => void runTests()} title="Run the tests (Ctrl+Enter)">
-                <Icon name="play" /> {running ? "Running…" : `Run ${room.problem.totalTests} tests`}
-              </Button>
             </div>
-            {bottomTab === "notes" ? (
-              <textarea className={s.notes} value={notes} onChange={(event) => setNotes(event.target.value)} spellCheck={false}
-                aria-label="Private notes" placeholder="Private notes: constraints, examples, complexity…" />
-            ) : (
-              <RunPanel run={run} running={running} />
-            )}
+            <div id="work-panels" className={s.panels} hidden={!bottomOpen}>
+              <TabPanel idBase="work" id="tests" active={bottomTab === "tests"} className={s.panel}>
+                <RunPanel run={run} running={running} />
+              </TabPanel>
+              <TabPanel idBase="work" id="notes" active={bottomTab === "notes"} className={s.panel}>
+                <label className="sr-only" htmlFor="private-notes">Private notes</label>
+                <textarea id="private-notes" className={s.notes} value={notes} onChange={(event) => setNotes(event.target.value)} spellCheck={false}
+                  placeholder="Private notes: constraints, examples, complexity…" />
+              </TabPanel>
+            </div>
           </div>
         </section>
       </div>
@@ -422,7 +524,7 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
           <p>Your code and the conversation are saved and your report is prepared. You can't reopen the room afterwards.</p>
           <div className={s.row}>
             <Button onClick={() => setConfirmEnd(false)} disabled={ending}>Keep going</Button>
-            <Button variant="danger" loading={ending} onClick={() => void finish()}>End interview</Button>
+            <Button variant="danger" loading={ending} busyLabel="Ending…" onClick={() => void finish()}>End interview</Button>
           </div>
         </Dialog>
       )}
@@ -430,25 +532,41 @@ export default function InterviewRoom({ params }: { params: Promise<{ sessionId:
   );
 }
 
+/**
+ * Test results, in terminal type. The verdict, the revision it ran and how it
+ * ran sit together at the top, so a predicted run is never read as an executed
+ * one. Hidden cases show an identifier and pass or fail, nothing else.
+ */
 function RunPanel({ run, running }: { run: RunReport | null; running: boolean }) {
-  if (running && !run) return <p className={s.runEmpty}>Running your code against the tests…</p>;
-  if (!run) return <p className={s.runEmpty}>Run the tests to see results here. Hidden tests report pass or fail only.</p>;
+  if (!run) {
+    return (
+      <p className={s.runEmpty} role="status">
+        {running ? "Running your code against the tests…" : "Run the tests to see results here. Hidden tests report pass or fail only."}
+      </p>
+    );
+  }
+  const verdict = run.status === "PASSED" ? "All tests passed" : run.status === "ERROR" ? "The code did not run" : `${run.passed} of ${run.total} passed`;
   return (
-    <div className={s.run} data-status={run.status} aria-live="polite">
+    <div className={s.run} data-status={run.status} data-stale={running} aria-live="polite">
+      {running && <p className={s.stale}>Previous run (rev {run.revision}). A new run is in progress.</p>}
       <div className={s.runHead}>
-        <strong>{run.status === "PASSED" ? "All tests passed" : run.status === "ERROR" ? "The code did not run" : `${run.passed} of ${run.total} passed`}</strong>
-        <small>rev {run.revision} · {run.method === "EXECUTED" ? "executed in a sandbox" : "predicted by a model, not executed — may be wrong"}</small>
+        <strong>{verdict}</strong>
+        <span>rev {run.revision}</span>
+        <span className={s.method} data-method={run.method}>
+          {run.method === "EXECUTED" ? "Executed in sandbox" : "Model prediction · not executed, may be wrong"}
+        </span>
       </div>
       {run.stderr && <pre className={s.stderr}>{run.stderr}</pre>}
       <ol className={s.cases}>
         {run.outcomes.map((outcome) => (
           <li key={outcome.index} data-passed={outcome.passed}>
             <span className={s.verdict}>{outcome.passed ? "Pass" : "Fail"}</span>
-            {outcome.hidden ? <span className={s.hidden}>Hidden test {outcome.index + 1}</span> : (
-              <span className={s.case}>
-                <code>{outcome.input}</code>
-                {!outcome.passed && <small>{outcome.error ? `raised ${outcome.error}` : `got ${outcome.got}`} · expected {outcome.expected}</small>}
-              </span>
+            {outcome.hidden ? <span className={s.hiddenCase}>Hidden test {outcome.index + 1}</span> : (
+              <dl className={s.case}>
+                <div><dt>Input</dt><dd>{outcome.input}</dd></div>
+                <div><dt>Expected</dt><dd>{outcome.expected}</dd></div>
+                <div><dt>Received</dt><dd>{outcome.error ? `raised ${outcome.error}` : outcome.got ?? "—"}</dd></div>
+              </dl>
             )}
           </li>
         ))}

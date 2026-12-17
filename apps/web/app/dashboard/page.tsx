@@ -4,15 +4,19 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Navigation, Footer } from "../../components/Shell";
 import { CorePoster } from "../../components/landing/CognitionCore";
-import { Icon, type IconName } from "../../components/ui/Icon";
+import { Icon } from "../../components/ui/Icon";
 import { Skeleton } from "../../components/ui/Primitives";
 import { apiFetch, SignInRequired } from "../../lib/api-client";
 import s from "./Dashboard.module.css";
 
 /**
- * Practice overview. Everything here is computed from the session list the
- * history page already uses. A value that cannot be measured from that list is
- * shown as unknown, never as zero and never as an estimate.
+ * Practice overview: the next action first, then measured numbers, then the
+ * five most recent sessions.
+ *
+ * Everything here is computed from the session list the history page already
+ * uses. A value that cannot be measured from that list is shown as unknown,
+ * never as zero and never as an estimate. A failed request is not an empty
+ * account, and is never presented as one.
  */
 
 interface SessionSummary {
@@ -26,8 +30,8 @@ interface SessionSummary {
 }
 
 const PAGE = 50;
-const title = (session: SessionSummary) =>
-  `${session.format === "CHAT" ? "Chat" : "Voice"} interview${session.style ? ` · ${session.style.toLowerCase()}` : ""}`;
+const mode = (session: SessionSummary) => (session.format === "CHAT" ? "Chat" : "Voice");
+const style = (session: SessionSummary) => (session.style ? session.style[0] + session.style.slice(1).toLowerCase() : null);
 const when = (iso: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
 function practiced(sessions: SessionSummary[]): string | null {
@@ -40,25 +44,15 @@ function practiced(sessions: SessionSummary[]): string | null {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-function StatCard({ label, value, explanation, icon, order }: {
-  label: string; value: string | null; explanation: string; icon: IconName; order: number;
-}) {
-  return (
-    <article className={s.stat} data-card="tilt" data-enter={order}>
-      <span className={s.statLabel}><span className={s.chip} aria-hidden><Icon name={icon} /></span>{label}</span>
-      <strong className={s.statValue}>{value ?? "—"}</strong>
-      <p>{explanation}</p>
-    </article>
-  );
-}
-
 export default function DashboardPage() {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null);
   const [partial, setPartial] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setError(null);
+    setLoading(true);
     try {
       const response = await apiFetch(`/v1/interview-sessions?limit=${PAGE}`);
       if (!response.ok) throw new Error(`Your sessions are unavailable (${response.status}).`);
@@ -68,97 +62,162 @@ export default function DashboardPage() {
     } catch (cause) {
       if (cause instanceof SignInRequired) { window.location.replace("/login?next=%2Fdashboard"); return; }
       setError(cause instanceof Error ? cause.message : "Your sessions are unavailable.");
-    }
+    } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
 
-  const loading = sessions === null && !error;
   const list = sessions ?? [];
   const resumable = list.find((session) => !session.endedAt && session.remainingSeconds > 0);
   const completed = list.filter((session) => session.endedAt);
-  const scope = partial ? `In your ${list.length} most recent sessions.` : "Across all your sessions.";
+  const latest = completed[0];
   const time = practiced(completed);
+  const pending = loading && !sessions;
+  const failed = Boolean(error) && !sessions;
 
   return (
     <section className={s.page}>
       <Navigation />
       <header className={s.heading} data-enter>
-        <div>
-          <div className="eyebrow">Practice / Overview</div>
-          <h1>Ready for your next round?</h1>
-        </div>
-        <Link className="primary-button" href="/start">New interview <Icon name="arrow" /></Link>
+        <h1>Dashboard</h1>
+        {(resumable || failed) && <Link className="text-link" href="/start">New interview <Icon name="arrow" /></Link>}
       </header>
 
-      {error && (
-        <div className="error-banner" role="alert">
-          {error} <button className="secondary-button" onClick={() => void load()}>Retry</button>
-        </div>
-      )}
-
-      <div className={s.top}>
-        <article className={s.next} data-card="signal tilt" data-enter="1" aria-busy={loading}>
-          <div className="eyebrow">Your next session</div>
-          {loading ? <Skeleton height={72} /> : resumable ? (
-            <>
-              <h2>Continue your interview</h2>
-              <p>
-                <span className={s.dot} aria-hidden /> Resume available · {title(resumable)} · about {Math.ceil(resumable.remainingSeconds / 60)} min remaining
-              </p>
-              <Link className="primary-button" href={`/interview/${resumable.sessionId}`}>Resume session <Icon name="arrow" /></Link>
-            </>
-          ) : (
-            <>
-              <h2>{list.length === 0 && !error ? "Start your first interview" : "Start a new interview"}</h2>
-              <p>Choose voice or chat, a problem, an interviewer style and a length. It takes under a minute to set up.</p>
-              <Link className="primary-button" href="/start">Configure <Icon name="arrow" /></Link>
-            </>
-          )}
+      <div className={s.grid}>
+        {/* ── Feature: the one next action ─────────────────────────────── */}
+        <article className={s.feature} data-card="feature" data-enter="1" aria-busy={pending} aria-labelledby="next-title">
+          <div className={s.copy}>
+            {pending ? (
+              <>
+                <span className="sr-only" id="next-title">Loading your next session…</span>
+                <Skeleton height={14} width={120} />
+                <Skeleton height={34} width="70%" />
+                <Skeleton height={18} width="90%" />
+                <Skeleton height={44} width={168} />
+              </>
+            ) : failed ? (
+              <>
+                <p className={s.kicker}>Resume status unavailable</p>
+                <h2 id="next-title">Your sessions couldn’t be loaded</h2>
+                <p role="alert">{error} We can’t tell whether an interview is waiting to be resumed. Nothing has been lost.</p>
+                <div className="button-row">
+                  <button className="primary-button" onClick={() => void load()}>Retry</button>
+                </div>
+              </>
+            ) : resumable ? (
+              <>
+                <p className={s.kicker}><span className={s.live} aria-hidden />In progress</p>
+                <h2 id="next-title">Continue interview</h2>
+                <p>
+                  {mode(resumable)}{style(resumable) ? ` · ${style(resumable)}` : ""} · about{" "}
+                  <span className="mono">{Math.ceil(resumable.remainingSeconds / 60)}</span> min remaining
+                </p>
+                <div className="button-row">
+                  <Link className="primary-button" href={`/interview/${resumable.sessionId}`}>Resume session <Icon name="arrow" /></Link>
+                </div>
+              </>
+            ) : list.length === 0 ? (
+              <>
+                <p className={s.kicker}>Your next session</p>
+                <h2 id="next-title">Start your first interview</h2>
+                <p>Pick voice or chat, a problem, an interviewer style and a length. Setup takes under a minute, and the clock only starts in the room.</p>
+                <div className="button-row">
+                  <Link className="primary-button" href="/start">Set up an interview <Icon name="arrow" /></Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className={s.kicker}>Your next session</p>
+                <h2 id="next-title">Start a new interview</h2>
+                <p>Choose the format, problem, interviewer style and length. The clock only starts in the room.</p>
+                <div className="button-row">
+                  <Link className="primary-button" href="/start">New interview <Icon name="arrow" /></Link>
+                </div>
+              </>
+            )}
+          </div>
+          <div className={s.art} data-spot aria-hidden="true">
+            <div className={s.artGrid} data-grid />
+            <div className={s.artCore}><CorePoster /></div>
+            <i className={s.mark} /><i className={s.mark} />
+          </div>
         </article>
-        <div className={s.art} data-card="tilt" data-enter="2"><CorePoster /></div>
+
+        {/* ── Practice summary: measured, or marked unknown ─────────────── */}
+        <section className={s.summary} data-enter="2" aria-labelledby="summary-title">
+          <h2 id="summary-title">Practice summary</h2>
+          <dl>
+            <div>
+              <dt>Completed sessions</dt>
+              <dd className={`mono ${s.value}`}>{pending ? <Skeleton height={36} width={72} /> : sessions ? (partial ? `${completed.length}+` : completed.length) : "—"}</dd>
+              <dd className={s.note}>
+                {pending ? "Loading…"
+                  : !sessions ? "Not loaded."
+                    : partial ? `At least this many: counted in your ${list.length} most recent sessions.`
+                      : "Interviews you finished."}
+              </dd>
+            </div>
+            <div>
+              <dt>Time practiced</dt>
+              <dd className={`mono ${s.value}`}>{pending ? <Skeleton height={36} width={120} /> : sessions && time ? time : "—"}</dd>
+              <dd className={s.note}>
+                {pending ? "Loading…"
+                  : !sessions ? "Not loaded."
+                    : !time ? "Unknown until you complete an interview with a recorded start and end."
+                      : partial ? `From your ${list.length} loaded sessions only; older ones are in History.`
+                        : "Start to end of completed interviews."}
+              </dd>
+            </div>
+          </dl>
+          {latest && (
+            <Link className="text-link" href={`/report/${latest.sessionId}`}>
+              Open latest {latest.format === "CHAT" ? "conversation" : "report"} <Icon name="arrow" />
+            </Link>
+          )}
+        </section>
+
+        {/* ── Recent practice: a five-row ledger ───────────────────────── */}
+        <section className={s.recent} data-enter="3" aria-labelledby="recent-title" aria-busy={pending}>
+          <header>
+            <h2 id="recent-title">Recent practice</h2>
+            <Link className="text-link" href="/history">History <Icon name="arrow" /></Link>
+          </header>
+          {pending && (
+            <div className={s.ledger}>
+              <span className="sr-only">Loading recent practice…</span>
+              {[0, 1, 2].map((row) => <div key={row} className={s.skeletonRow}><Skeleton height={18} width="34%" /><Skeleton height={18} width="22%" /></div>)}
+            </div>
+          )}
+          {failed && (
+            <p className={s.empty}>
+              Recent practice couldn’t be loaded. <button className={s.inline} onClick={() => void load()}>Retry</button>
+            </p>
+          )}
+          {sessions && list.length === 0 && (
+            <p className={s.empty}>No interviews yet. Active and completed interviews will be listed here.</p>
+          )}
+          {sessions && list.length > 0 && (
+            <ol className={s.ledger}>
+              {list.slice(0, 5).map((session) => {
+                const done = Boolean(session.endedAt);
+                return (
+                  <li key={session.sessionId} className={s.row}>
+                    <span className={s.kind}>
+                      <Icon name={session.format === "CHAT" ? "notes" : "mic"} />
+                      <span>{mode(session)}{style(session) ? ` · ${style(session)}` : ""}</span>
+                    </span>
+                    <time className={s.date} dateTime={session.createdAt}>{when(session.createdAt)}</time>
+                    <span className={s.state} data-done={done}>{done ? "Completed" : "In progress"}</span>
+                    <Link className={s.action} href={done ? `/report/${session.sessionId}` : `/interview/${session.sessionId}`}>
+                      {done ? (session.format === "CHAT" ? "View conversation" : "View report") : "Resume"} <Icon name="arrow" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
       </div>
-
-      <section className={s.stats} aria-label="At a glance">
-        <StatCard label="Completed sessions" icon="check" order={2}
-          value={sessions ? (partial ? `${completed.length}+` : String(completed.length)) : null}
-          explanation={sessions ? (partial ? `Counted in your ${list.length} most recent sessions; older ones are in History.` : "Interviews you finished.") : "Not loaded yet."} />
-        <StatCard label="Time practiced" icon="clock" order={3} value={sessions ? time : null}
-          explanation={sessions ? (time ? `Measured from start to end of completed interviews. ${scope}` : "Appears once you complete an interview.") : "Not loaded yet."} />
-        <StatCard label="Next focus" icon="notes" order={4} value={null}
-          explanation="Suggested drills are not built yet. Open a report to see what to practise next." />
-      </section>
-
-      <section className={s.recent} data-card="quiet" data-enter="5" aria-label="Recent practice">
-        <header>
-          <h2>Recent practice</h2>
-          <Link href="/history">View all <Icon name="arrow" /></Link>
-        </header>
-        {loading && <><Skeleton /><Skeleton /><Skeleton /></>}
-        {sessions && list.length === 0 && (
-          <p className={s.empty}>No interviews yet. Your active and completed interviews will appear here.</p>
-        )}
-        {list.slice(0, 5).map((session) => {
-          const done = Boolean(session.endedAt);
-          return (
-            <article key={session.sessionId} className={s.row}>
-              <span className={s.mode} aria-hidden><Icon name={session.format === "CHAT" ? "notes" : "mic"} /></span>
-              <div>
-                <strong>{title(session)}</strong>
-                <span>{when(session.createdAt)}</span>
-              </div>
-              <span className={s.status} data-done={done}>{done ? "Completed" : "In progress"}</span>
-              <Link className="secondary-button" href={done ? `/report/${session.sessionId}` : `/interview/${session.sessionId}`}>
-                {done ? (session.format === "CHAT" ? "View conversation" : "View report") : "Resume"} <Icon name="arrow" />
-              </Link>
-            </article>
-          );
-        })}
-      </section>
-
-      <p className={s.utility}>
-        <Link href="/start">Check your microphone</Link> · <Link href="/history">Export or delete sessions</Link> · <Link href="/privacy">Privacy</Link>
-      </p>
       <Footer />
     </section>
   );

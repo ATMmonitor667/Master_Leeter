@@ -20,6 +20,14 @@ const Editor = dynamic(
 );
 
 /**
+ * What is known about the current revision.
+ *   saved   the API acknowledged storing exactly this revision
+ *   edited  a local edit that has not been acknowledged yet
+ * With neither, nothing is shown: the indicator never claims a save it has not seen.
+ */
+export type EditorStatus = { kind: "saved" | "edited"; revision: number } | null;
+
+/**
  * Monaco, with the assistance turned off.
  *
  * Every suggestion feature is disabled deliberately. In a real interview nobody
@@ -32,13 +40,13 @@ export function CodeEditor({
   value,
   language,
   onChange,
-  saveState = "saved",
+  status = null,
   readOnly = false,
 }: {
   value: string;
   language: string;
   onChange: (text: string) => void;
-  saveState?: "saved" | "saving" | "offline" | "draft";
+  status?: EditorStatus;
   readOnly?: boolean;
 }) {
   const { theme, fontSize, setFontSize } = usePreferences();
@@ -53,9 +61,17 @@ export function CodeEditor({
   const dark = theme === "dark" || (theme === "system" && systemDark);
   return (
     <div className="editor-shell">
-      <div className="panel-label">
-        <span>{language} · solution.py</span>
+      <div className="file-bar">
+        <span className="file-name">
+          <strong>solution.py</strong>
+          <span>{language}</span>
+        </span>
         <span className="editor-options">
+          {status && (
+            <span className="save-state" data-kind={status.kind}>
+              {status.kind === "saved" ? "Saved" : "Edited"} · rev {status.revision}
+            </span>
+          )}
           <label>
             Font{" "}
             <select
@@ -71,13 +87,6 @@ export function CodeEditor({
               ))}
             </select>
           </label>
-          <span className={`save-state ${saveState}`}>
-            {saveState === "saved"
-              ? "Saved"
-              : saveState === "draft" ? "Not submitted" : saveState === "offline"
-                ? "Waiting for connection"
-                : "Saving…"}
-          </span>
         </span>
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
@@ -99,6 +108,12 @@ export function CodeEditor({
             scrollBeyondLastLine: false,
             renderWhitespace: "selection",
             tabSize: 4,
+            lineNumbersMinChars: 3,
+            lineDecorationsWidth: 12,
+            glyphMargin: false,
+            renderLineHighlight: "line",
+            cursorWidth: 2,
+            overviewRulerBorder: false,
 
             // No help.
             quickSuggestions: false,

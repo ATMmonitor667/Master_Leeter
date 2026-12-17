@@ -8,6 +8,7 @@ test-results/
 .lighthouseci/
 lighthouse-report/
 *.tsbuildinfo
+apps/api/vercel-content/
 
 # Secrets — never commit. Only .env.example (placeholders) is tracked.
 #
@@ -31,3 +32,8 @@ _tmp_*
 
 # Personal working notes, not project documentation
 docs/YOUR-TASKS.md
+
+.vercel
+
+# Temporary demo archive can contain personal tool settings and ignored notes.
+/extra/

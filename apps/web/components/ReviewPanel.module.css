@@ -1,23 +1,23 @@
 @layer components {
-  .panel {
+  /* The professor review is its own area, set off by an accent rule. */
+  .review {
     display: grid;
-    gap: 12px;
-    margin-top: 24px;
-    padding: 20px 24px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-panel);
-    background: var(--panel);
+    gap: 16px;
+    margin-top: 16px;
+    padding: 24px 0 8px 24px;
+    border-top: 1px solid var(--line);
+    border-left: 2px solid var(--accent);
   }
-  .panel h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.025em; display: inline; }
-  .panel summary { cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; list-style: none; }
-  .panel summary::-webkit-details-marker { display: none; }
-  .panel summary small, .help { color: var(--muted); font-size: 0.875rem; }
-  .help { max-width: 66ch; }
-  .turn { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
-  .question { color: var(--muted-strong); font-weight: 600; }
-  .reply, .transcript p { white-space: pre-wrap; line-height: 1.55; max-width: 72ch; overflow-wrap: anywhere; }
-  .error { color: var(--err); }
-  .ask { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .review h2, .transcriptPanel h2 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
+  .help { margin: 0; color: var(--muted); font-size: 0.875rem; max-width: 66ch; }
+  .thread { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+  .turn { display: grid; gap: 8px; padding: 16px 0; border-top: 1px solid var(--line); }
+  .question { margin: 0; font-weight: 600; }
+  .question small { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+  .reply, .transcript p { margin: 0; white-space: pre-wrap; line-height: 1.6; max-width: 72ch; overflow-wrap: anywhere; }
+  .error { margin: 0; color: var(--err); }
+  .ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; max-width: 72ch; }
+  .ask label { grid-column: 1 / -1; font-size: 0.875rem; font-weight: 500; }
   .ask input {
     min-height: 44px;
     padding: 8px 12px;
@@ -28,8 +28,20 @@
     font: inherit;
   }
   .ask input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .transcript { display: grid; gap: 12px; margin-top: 8px; }
+  .ask button { min-height: 44px; }
+
+  .transcriptPanel { margin-top: 32px; border-block: 1px solid var(--line); }
+  .transcriptPanel summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; min-height: 56px; padding: 14px 0; list-style: none; }
+  .transcriptPanel summary::-webkit-details-marker { display: none; }
+  .transcriptPanel summary small { color: var(--muted); font-size: 0.875rem; }
+  .transcriptPanel summary::after { content: "Show"; margin-left: auto; color: var(--accent); font-size: 0.875rem; font-weight: 500; }
+  .transcriptPanel[open] summary::after { content: "Hide"; }
+  .transcript { display: grid; gap: 14px; margin: 0; padding: 0 0 20px; list-style: none; }
   .transcript li { display: grid; gap: 2px; }
-  .transcript small { color: var(--muted); font-size: 0.8125rem; }
+  .transcript small { color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
   .transcript li[data-speaker="INTERVIEWER"] small { color: var(--signal); }
+
+  @media (max-width: 700px) {
+    .review { padding-left: 16px; }
+  }
 }

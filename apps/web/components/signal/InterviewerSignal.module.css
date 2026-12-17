@@ -2,7 +2,7 @@
   .signal {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 14px;
     min-width: 0;
     --state: var(--muted);
   }
@@ -10,84 +10,65 @@
   .signal[data-state="reconnecting"] { --state: var(--warn); }
   .signal[data-state="ready"],
   .signal[data-state="listening"] { --state: var(--ok); }
+  .signal[data-state="thinking"],
   .signal[data-state="speaking"] { --state: var(--signal); }
   .signal[data-state="failed"] { --state: var(--err); }
+  .signal[data-compact] { gap: 8px; }
 
-  .orb {
-    position: relative;
-    flex: none;
-    display: grid;
-    place-items: center;
-    --level: 0;
-  }
-  .halo {
-    position: absolute;
-    inset: -22%;
-    border-radius: 50%;
-    background: radial-gradient(circle, var(--state) 0%, transparent 68%);
-    opacity: calc(0.05 + var(--level) * 0.3);
-    transform: scale(calc(1 + var(--level) * 0.12));
-  }
-  .signal[data-state="idle"] .halo,
-  .signal[data-state="thinking"] .halo,
-  .signal[data-state="failed"] .halo { opacity: 0; }
+  .mark { flex: none; display: block; --level: 0; }
+  .svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
-  .ring { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .track { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  /* Three nested arcs. At rest they are a quiet static mark. */
   .arc {
     fill: none;
     stroke: var(--state);
     stroke-width: 2;
     stroke-linecap: round;
+    opacity: 0.4;
     transition: stroke 120ms linear;
   }
-  /* A segmented ring turns only while a real connection attempt is pending. */
+  .signal[data-state="idle"] .arc { opacity: 0.28; }
+  /* Speaking: opacity follows the audible level, 0.18 to 0.55. */
+  .signal[data-state="speaking"] .arc {
+    opacity: calc(0.18 + min(1, var(--level) * var(--gain)) * 0.37);
+  }
+  /* Thinking: a static dashed arc. */
+  .signal[data-state="thinking"] .arc { stroke-dasharray: 5 9; opacity: 0.5; }
+  /* A small pending cue, only while a real connection attempt is in flight. */
   .signal[data-state="connecting"] .arc,
-  .signal[data-state="reconnecting"] .arc {
-    stroke-dasharray: 18 9;
+  .signal[data-state="reconnecting"] .arc { opacity: 0.22; }
+  .signal[data-state="connecting"] .arc:nth-of-type(2),
+  .signal[data-state="reconnecting"] .arc:nth-of-type(2) {
+    opacity: 0.8;
+    transform-box: view-box;
     transform-origin: center;
-    animation: turn 2s linear infinite;
-  }
-  .signal[data-state="thinking"] .arc { stroke-dasharray: 3 6; }
-
-  .core {
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6%;
-    width: 52%;
-    height: 52%;
-  }
-  .core i {
-    display: block;
-    flex: 1;
-    max-width: 4px;
-    border-radius: 2px;
-    background: var(--state);
-    height: calc(14% + var(--level) * var(--bar) * 86%);
-    opacity: 0;
-  }
-  .signal[data-state="speaking"] .core i { opacity: 1; }
-  /* Listening: one steady dot, not bouncing bars. */
-  .signal[data-state="listening"] .core i:nth-child(3),
-  .signal[data-state="ready"] .core i:nth-child(3),
-  .signal[data-state="thinking"] .core i:nth-child(3) {
-    opacity: 1;
-    height: 22%;
-    max-width: none;
-    flex: 0 0 22%;
-    border-radius: 50%;
+    animation: turn 1.6s linear infinite;
   }
 
-  .copy { display: grid; min-width: 0; line-height: 1.25; }
+  .bar {
+    fill: var(--state);
+    transform-box: fill-box;
+    transform-origin: center;
+    scale: 1 calc(0.16 + var(--level) * var(--bar) * 0.84);
+  }
+  .glyph { fill: none; stroke: var(--state); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .slash { stroke: var(--warn); stroke-width: 2.2; }
+  .dot { fill: var(--state); }
+  .signal[data-state="idle"] .dot { fill: none; stroke: var(--state); stroke-width: 1.5; }
+
+  .copy { display: grid; min-width: 0; line-height: 1.3; }
   .copy small { color: var(--muted); font-size: 0.8125rem; }
-  .copy strong { font-weight: 600; font-size: 0.9375rem; color: var(--text); }
+  .copy strong { font-weight: 600; font-size: 1rem; color: var(--text); }
+  .muted { color: var(--warn); font-size: 0.8125rem; font-weight: 500; }
   .helper { color: var(--muted); font-size: 0.8125rem; margin-top: 2px; }
+  .compactLabel { font-size: 0.8125rem; font-weight: 500; color: var(--text); white-space: nowrap; }
 
-  @keyframes turn { to { transform: rotate(360deg); } }
+  @keyframes turn { to { rotate: 360deg; } }
   @media (prefers-reduced-motion: reduce) {
     .arc { animation: none !important; }
-    .halo { transform: none; }
+  }
+  @media (forced-colors: active) {
+    .signal { --state: CanvasText; }
+    .arc { opacity: 1 !important; }
   }
 }

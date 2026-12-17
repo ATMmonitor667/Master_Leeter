@@ -1,16 +1,17 @@
 "use client";
 import styles from "../../Screens.module.css";
 import { Navigation, Footer } from "../../../components/Shell";
-import { relativeTime } from "../../../lib/report";
+import { DIMENSION_LABELS, relativeTime } from "../../../lib/report";
 
 import { use, useCallback, useEffect, useState } from "react";
 import { DimensionCard } from "../../../components/DimensionCard";
 import type { IndependentGrade, SessionReport } from "../../../lib/report";
 import { apiFetch } from "../../../lib/api-client";
 import { ReviewPanel } from "../../../components/ReviewPanel";
+import { Icon } from "../../../components/ui/Icon";
 
 /**
- * Post-session report (M6-3).
+ * Post-session report: an annotated technical review.
  *
  * Shown only after the live round is over. Detailed coaching during the
  * interview would contaminate the thing being measured, which is why the
@@ -21,6 +22,9 @@ import { ReviewPanel } from "../../../components/ReviewPanel";
  *   - Every score shows its evidence, expanded, not hidden behind a click.
  *   - Nothing here infers personality, aptitude, or employability. The rubric
  *     scores observable interview behaviour, and the copy says so plainly.
+ *
+ * The behaviour estimate, solution quality and interview reasoning are three
+ * independent estimates. They are never combined, and none is a test result.
  */
 
 const POLL_MS = 1500;
@@ -91,20 +95,22 @@ export default function ReportPage({
   }, [fetchReport]);
 
   if (state.kind === "loading" || state.kind === "pending") {
+    // Only what the server reports: not answered yet, queued, or running.
+    const running = state.kind === "pending" && state.status === "RUNNING";
+    const queued = state.kind === "pending" && !running;
     return (
       <Shell>
-        <div className="report-state" data-card="quiet" data-enter>
-          <div>
-            <div className="report-spinner" />
-            <h1>
-              {state.kind === "pending" && state.status === "RUNNING"
-                ? "Working through the session…"
-                : "Preparing your report…"}
-            </h1>
-            <p>
-              You can leave this page and return from History when the report is
-              ready.
-            </p>
+        <div className={styles.state} aria-busy="true">
+          <h1>{running ? "Working through the session…" : "Preparing your report…"}</h1>
+          <ol className={styles.steps} aria-label="Report progress">
+            <li data-step={running ? "done" : queued ? "current" : undefined}>Preparing</li>
+            <li data-step={running ? "current" : undefined}>Working through the session</li>
+          </ol>
+          <p>
+            There is no time estimate. You can leave this page and return from
+            History when the report is ready.
+          </p>
+          <div className="button-row">
             <a className="secondary-button" href="/history">
               Open history
             </a>
@@ -117,15 +123,17 @@ export default function ReportPage({
   if (state.kind === "error") {
     return (
       <Shell>
-        <div className="report-state report-state-error" data-card="quiet" data-enter>
+        <div className={styles.state}>
           <h1>Your report is unavailable.</h1>
           <p role="alert">{state.message}</p>
-          <button className="primary-button" onClick={() => void fetchReport()}>
-            Retry report
-          </button>{" "}
-          <a className="secondary-button" href="/history">
-            Open history
-          </a>
+          <div className="button-row">
+            <button className="primary-button" onClick={() => void fetchReport()}>
+              Retry report
+            </button>
+            <a className="secondary-button" href="/history">
+              Open history
+            </a>
+          </div>
         </div>
       </Shell>
     );
@@ -139,145 +147,128 @@ export default function ReportPage({
       .at(0)?.occurredAt ??
     report.generatedAt;
   const ranked = [...report.dimensions].sort((a, b) => b.score - a.score);
-  const strongest = ranked[0];
+  // "Supported" means there is captured evidence behind the estimate.
+  const strongest = ranked.find((d) => d.evidence.length > 0);
   const focus = ranked.at(-1);
+  const timeline = [
+    ...new Map(
+      report.dimensions.flatMap((d) => d.evidence).map((e) => [e.seq, e]),
+    ).values(),
+  ].sort((a, b) => a.seq - b.seq);
+  const probes = report.probesAsked.length;
+  const hints = report.hintsUsed.length;
+  const interventions = probes + hints;
+  const name = (dimension: string) => DIMENSION_LABELS[dimension] ?? dimension.replaceAll("_", " ");
+  const grades: Array<[string, IndependentGrade]> = [];
+  if (report.solutionGrade) grades.push(["Solution quality", report.solutionGrade]);
+  if (report.transcriptGrade) grades.push(["Interview reasoning", report.transcriptGrade]);
 
   return (
     <Shell>
-      <nav className="report-nav">
-        <div className="brand">
-          <span className="brand-mark">ML</span>
-          <span className="brand-name">Master Leeter</span>
-        </div>
-        <button
-          className="secondary-button"
-          onClick={() => {
-            window.location.href = "/";
-          }}
-        >
-          New interview
-        </button>
-      </nav>
-
-      <header className="report-hero" data-enter>
-        {/* Non-interactive on purpose: this sits behind prose. A mesh that
-            chases the cursor under text you are trying to read is decoration
-            fighting the content. */}
-
-        <div className="report-hero-copy">
-          <div className="eyebrow">Session debrief</div>
-          <h1>Your interview, with receipts.</h1>
+      <header className={styles.head} data-enter>
+        <div>
+          <h1>Interview debrief</h1>
           <p>
-            This report estimates observable practice behavior—what you asked,
-            wrote, and said. It is evidence for your next practice session, not
-            a prediction of an employer&apos;s decision.
+            Estimated feedback on observable practice behavior: what you asked,
+            wrote, and said. It is evidence for your next session, not a
+            prediction of an employer’s decision.
           </p>
         </div>
+        <a className="text-link" href="/start">
+          New interview <Icon name="arrow" />
+        </a>
       </header>
 
-      <div className="report-meta">
-        <span className="meta-key">SESSION</span>
-        <span className="meta-mono">{sessionId.slice(0, 8).toUpperCase()}</span>
-        <span className="meta-sep" aria-hidden="true" />
+      <p className={styles.meta}>
+        <span>Session {sessionId.slice(0, 8).toUpperCase()}</span>
         <span>{report.dimensions.length} rubric dimensions</span>
-        <span>{report.probesAsked.length} interviewer probes</span>
-        <span className="meta-mono">
+        <span>
+          {interventions} intervention{interventions === 1 ? "" : "s"} ({probes} probe{probes === 1 ? "" : "s"},{" "}
+          {hints === 0 ? "no hints" : `${hints} hint${hints === 1 ? "" : "s"}`})
+        </span>
+        <span>
           {report.rubricId} · v{report.rubricVersion}
         </span>
-      </div>
+      </p>
 
-      <section className="report-highlights" aria-label="Session highlights">
-        <div className="highlight-card positive" data-card data-enter="1">
-          <span className="highlight-label">Strongest signal</span>
-          <strong>
-            {strongest?.dimension.replaceAll("_", " ") ?? "Not enough evidence"}
-          </strong>
-          <span>
-            {strongest ? `${strongest.score.toFixed(1)} / 4 · estimate` : "—"}
-          </span>
-        </div>
-        <div className="highlight-card focus" data-card data-enter="2">
-          <span className="highlight-label">Best next focus</span>
-          <strong>
-            {focus?.dimension.replaceAll("_", " ") ?? "Gather more evidence"}
-          </strong>
-          <span>
-            {focus ? `${focus.score.toFixed(1)} / 4 · estimate` : "—"}
-          </span>
-        </div>
-        <div className="highlight-card neutral" data-card data-enter="3">
-          <span className="highlight-label">Interview footprint</span>
-          <strong>
-            {report.probesAsked.length + report.hintsUsed.length} interventions
-          </strong>
-          <span>
-            {report.hintsUsed.length === 0
-              ? "No hints recorded"
-              : `${report.hintsUsed.length} hints used`}
-          </span>
-        </div>
+      <section className={styles.callouts} aria-label="Session highlights">
+        <article className={styles.callout} data-tone="positive">
+          <span>Strongest supported observation</span>
+          <h2>{strongest ? name(strongest.dimension) : "Not enough evidence"}</h2>
+          <p>
+            {strongest
+              ? strongest.rationale
+              : "No estimate has captured evidence behind it, so none is singled out as a strength."}
+          </p>
+          {strongest && (
+            <div className={styles.anchors}>
+              <span>{strongest.score.toFixed(1)} / 4 · estimate</span>
+              {strongest.evidence.map((moment) => (
+                <a key={moment.seq} href={`#ev-${moment.seq}`} aria-label={`Evidence at ${relativeTime(moment.occurredAt, startedAt)}`}>
+                  {relativeTime(moment.occurredAt, startedAt)}
+                </a>
+              ))}
+            </div>
+          )}
+        </article>
+        <article className={styles.callout} data-tone="focus">
+          <span>Best next focus</span>
+          <h2>{focus ? name(focus.dimension) : "Gather more evidence"}</h2>
+          <p>{focus ? focus.rationale : "Complete another interview to get a focus."}</p>
+          {focus && (
+            <div className={styles.anchors}>
+              <span>{focus.score.toFixed(1)} / 4 · estimate</span>
+              {focus.evidence.length === 0 && <span className={styles.muted}>no captured evidence</span>}
+              {focus.evidence.map((moment) => (
+                <a key={moment.seq} href={`#ev-${moment.seq}`} aria-label={`Evidence at ${relativeTime(moment.occurredAt, startedAt)}`}>
+                  {relativeTime(moment.occurredAt, startedAt)}
+                </a>
+              ))}
+            </div>
+          )}
+        </article>
       </section>
 
       <Panel title="What happened">
-        <p className="panel-line">
+        <p className={styles.lede}>
           Captured evidence, in session order. Times are measured from the first
           captured evidence, not the interview start.
         </p>
-        <ol className="evidence-timeline">
-          {[
-            ...new Map(
-              report.dimensions
-                .flatMap((d) => d.evidence)
-                .map((e) => [e.seq, e]),
-            ).values(),
-          ]
-            .sort((a, b) => a.seq - b.seq)
-            .map((e) => (
-              <li key={e.seq}>
-                <span className="evidence-time">
-                  {relativeTime(e.occurredAt, startedAt)}
-                </span>
+        {timeline.length > 0 ? (
+          <ol className={styles.timeline}>
+            {timeline.map((e) => (
+              <li key={e.seq} id={`ev-${e.seq}`}>
+                <span className={styles.time}>{relativeTime(e.occurredAt, startedAt)}</span>
                 <blockquote>{e.summary}</blockquote>
                 <cite>
                   Event {e.seq}
-                  {e.codeRevision !== undefined
-                    ? ` · code revision ${e.codeRevision}`
-                    : ""}
+                  {e.codeRevision !== undefined ? ` · code revision ${e.codeRevision}` : ""}
                 </cite>
               </li>
             ))}
-        </ol>
-        {report.dimensions.every((d) => d.evidence.length === 0) && (
-          <p>
+          </ol>
+        ) : (
+          <p className={styles.muted}>
             No evidence moments are available. Treat estimates as weak signals.
           </p>
         )}
       </Panel>
-      <div className="dimension-grid">
-        {report.dimensions.map((d) => (
-          <DimensionCard
-            key={d.dimension}
-            dimension={d}
-            startedAt={startedAt}
-          />
-        ))}
-      </div>
 
-      {(report.hintsUsed.length > 0 || report.probesAsked.length > 0) && (
-        <Panel title="Interviewer activity">
-          <p className="panel-line">
-            {report.probesAsked.length} probe
-            {report.probesAsked.length === 1 ? "" : "s"} ·{" "}
-            {report.hintsUsed.length === 0
-              ? "no hints used"
-              : `hints used: ${report.hintsUsed.map((l) => `L${l}`).join(", ")}`}
-          </p>
-        </Panel>
-      )}
+      <Panel title="Rubric">
+        <p className={styles.lede}>
+          Each row is a model estimate out of 4, with the evidence it rests on.
+          Timestamps link to the moment above.
+        </p>
+        <div className={styles.rubric}>
+          {report.dimensions.map((d) => (
+            <DimensionCard key={d.dimension} dimension={d} startedAt={startedAt} />
+          ))}
+        </div>
+      </Panel>
 
       {report.missedOpportunities.length > 0 && (
         <Panel title="Missed opportunities">
-          <ul className="missed-list">
+          <ul className={styles.plain}>
             {report.missedOpportunities.map((m) => (
               <li key={m}>{m}</li>
             ))}
@@ -285,40 +276,38 @@ export default function ReportPage({
         </Panel>
       )}
 
-      <Panel title="Behavior estimate">
-        <p className="panel-line">
-          {report.overall.toFixed(2)} / 4 · Model estimate of observed behavior.
-          Read the evidence above alongside this number.
-        </p>
+      <Panel title="Grades">
+        <div className={styles.behavior}>
+          <span className={styles.gradeScore}>
+            {report.overall.toFixed(2)}
+            <small> / 4</small>
+          </span>
+          <div>
+            <strong>Behavior estimate</strong>
+            <p>
+              Model estimate of observed behavior. Read the evidence above
+              alongside this number.
+              {hints > 0 && ` Hints used: ${report.hintsUsed.map((l) => `L${l}`).join(", ")}.`}
+            </p>
+          </div>
+        </div>
+        {grades.length > 0 && (
+          <>
+            <p className={styles.lede} style={{ marginTop: 24 }}>
+              Solution quality and interview reasoning are graded independently
+              and are never combined into one score. Neither is a test result.
+            </p>
+            <div className={styles.grades} data-count={grades.length} role="group" aria-label="Independent grader results">
+              {grades.map(([title, grade]) => (
+                <GradeCard key={title} title={title} grade={grade} />
+              ))}
+            </div>
+          </>
+        )}
       </Panel>
-      {(report.solutionGrade || report.transcriptGrade) && (
-        <>
-          <p className="grader-note">
-            Solution quality and interview reasoning are graded independently
-            and are never combined into one score.
-          </p>
-          <section
-            className="grader-grid"
-            aria-label="Independent grader results"
-          >
-            {report.solutionGrade && (
-              <GradeCard
-                title="Solution quality"
-                grade={report.solutionGrade}
-              />
-            )}
-            {report.transcriptGrade && (
-              <GradeCard
-                title="Interview reasoning"
-                grade={report.transcriptGrade}
-              />
-            )}
-          </section>
-        </>
-      )}
 
       <Panel title="Practice next">
-        <dl className="drill-grid">
+        <dl className={styles.drills}>
           {(
             [
               ["Communication", report.drills.communication],
@@ -326,7 +315,7 @@ export default function ReportPage({
               ["Testing", report.drills.testing],
             ] as const
           ).map(([label, drill]) => (
-            <div key={label} className="drill">
+            <div key={label}>
               <dt>{label}</dt>
               <dd>{drill}</dd>
             </div>
@@ -340,9 +329,9 @@ export default function ReportPage({
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <section className={styles.page}>
+    <section className={`${styles.page} ${styles.narrow}`}>
       <Navigation />
-      <div className="report-shell">{children}</div>
+      {children}
       <Footer />
     </section>
   );
@@ -356,7 +345,7 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="report-panel" data-card="quiet" data-reveal>
+    <section className={styles.section}>
       <h2>{title}</h2>
       {children}
     </section>
@@ -371,37 +360,33 @@ function GradeCard({
   grade: IndependentGrade;
 }) {
   return (
-    <article className="grader-card" data-card data-reveal>
+    <article className={styles.grade}>
       <header>
-        <div>
-          <span className="highlight-label">Independent AI grader</span>
-          <h2>{title}</h2>
-        </div>
-        <div className="grader-score">
+        <h3>{title}</h3>
+        <span className={styles.gradeScore}>
           {grade.score === null ? "—" : Math.round(grade.score)}
-          <small>/100</small>
-        </div>
+          <small> / 100</small>
+        </span>
       </header>
-      <p className="grader-note">Model estimate, not an executed test.</p>
-      <p>{grade.summary}</p>
-      <div className="grader-confidence">
-        Confidence {Math.round(grade.confidence * 100)}% ·{" "}
+      <span className={styles.estimate}>
+        Model estimate, not an executed test ·{" "}
         {grade.status === "SCORED"
-          ? "model-estimated"
+          ? `confidence ${Math.round(grade.confidence * 100)}%`
           : "insufficient evidence"}
-      </div>
-      <dl className="grader-dimensions">
-        {grade.dimensions.map((dimension) => (
-          <div key={dimension.key}>
-            <dt>{dimension.key.replace(/([A-Z])/g, " $1")}</dt>
-            <dd>
-              {dimension.score === null ? "—" : Math.round(dimension.score)}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      </span>
+      <p>{grade.summary}</p>
+      {grade.dimensions.length > 0 && (
+        <dl className={styles.gradeRows}>
+          {grade.dimensions.map((dimension) => (
+            <div key={dimension.key}>
+              <dt>{dimension.key.replace(/([A-Z])/g, " $1").toLowerCase()}</dt>
+              <dd>{dimension.score === null ? "—" : Math.round(dimension.score)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {(grade.strengths.length > 0 || grade.improvements.length > 0) && (
-        <div className="grader-feedback">
+        <div className={styles.feedback}>
           <div>
             <strong>Supported strengths</strong>
             <ul>
@@ -421,10 +406,10 @@ function GradeCard({
         </div>
       )}
       {grade.evidence.length > 0 && (
-        <ul className="grader-evidence">
+        <ul className={styles.gradeEvidence}>
           {grade.evidence.map((item) => (
             <li key={`${item.seq}:${item.claim}`}>
-              <span>#{item.seq}</span> {item.claim}
+              <span className="mono">#{item.seq}</span> {item.claim}
               {item.quote ? <q>{item.quote}</q> : null}
             </li>
           ))}

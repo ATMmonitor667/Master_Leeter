@@ -31,6 +31,8 @@ export interface LiveState {
   /** A reply was requested and no audio arrived within 4 s. */
   stalled: boolean;
   latency: LatencyStats;
+  /** The highest code revision the API has acknowledged storing. -1 until one is. */
+  savedRevision: number;
 }
 
 export interface LiveSessionDeps {
@@ -85,7 +87,7 @@ export class LiveSession {
   constructor(private readonly deps: LiveSessionDeps) {
     this.state = {
       status: "idle", started: deps.started ?? false, muted: false, lines: deps.initialLines ?? [],
-      caption: null, error: null, stalled: false, latency: this.latency.stats(),
+      caption: null, error: null, stalled: false, latency: this.latency.stats(), savedRevision: -1,
     };
     this.audio = new AudioIO({
       frame: (base64) => this.provider?.sendAudio(base64),
@@ -381,6 +383,8 @@ export class LiveSession {
     try {
       await this.deps.upload(batch);
       this.outbox = this.outbox.slice(batch.length);
+      const saved = batch.reduce((max, event) => (event.type === "CODE" ? Math.max(max, event.revision) : max), -1);
+      if (saved > this.state.savedRevision) this.set({ savedRevision: saved });
     } catch { /* kept in the outbox for the next tick */ }
     finally { this.uploading = false; }
   }

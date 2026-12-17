@@ -1,0 +1,14 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "outputDirectory": "public",
+  "buildCommand": "pnpm --filter @master-leeter/contracts build && node scripts/prepare-vercel.mjs",
+  "functions": {
+    "api/handler.ts": {
+      "includeFiles": "vercel-content/problems/**",
+      "maxDuration": 180
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/handler" }],
+  "crons": [{ "path": "/internal/maintenance", "schedule": "15 9 * * *" }]
+}

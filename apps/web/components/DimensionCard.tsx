@@ -8,20 +8,17 @@ import {
   relativeTime,
   scoreLabel,
 } from "../lib/report";
-
-const TONE_COLOR = {
-  high: "var(--ok)",
-  medium: "var(--warn)",
-  low: "var(--muted)",
-} as const;
+import styles from "../app/Screens.module.css";
 
 /**
- * One rubric dimension, with the evidence behind it.
+ * One rubric dimension as a row on the shared rubric grid: name, estimate,
+ * meter and reading aligned across rows, then the rationale and the evidence.
  *
  * The evidence is not a footnote or a disclosure triangle — it sits directly
- * under the score, always expanded. A report whose justification is one click
+ * under the score, always visible. A report whose justification is one click
  * away is a report people read as a verdict, and this product's whole claim is
- * that its scores are auditable.
+ * that its scores are auditable. Each timestamp links to that moment in the
+ * "What happened" timeline.
  *
  * Confidence is rendered as words next to the score rather than a number
  * somewhere else, because "2.5, little evidence" and "2.5, well evidenced" are
@@ -37,52 +34,32 @@ export function DimensionCard({
   const confidence = confidenceLabel(dimension.confidence);
 
   return (
-    <section className="dimension-card" data-card data-reveal>
-      <header className="dimension-header">
-        <h3>{DIMENSION_LABELS[dimension.dimension] ?? dimension.dimension}</h3>
-        <div className="dimension-score">
-          <span style={{ fontFamily: "var(--mono)", fontSize: 18 }}>
-            {dimension.score.toFixed(1)} / 4 · estimate
-          </span>
-          <span style={{ color: "var(--muted)", fontSize: 12 }}>
-            {scoreLabel(dimension.score)}
-          </span>
-          <span style={{ color: TONE_COLOR[confidence.tone], fontSize: 11 }}>
-            · {confidence.text}
-          </span>
-        </div>
-      </header>
-
-      <p
-        style={{ color: "var(--muted)", margin: "10px 0 0", lineHeight: 1.55 }}
-      >
-        {dimension.rationale}
-      </p>
-
-      <div className="dimension-meter" aria-hidden="true">
-        <span
-          style={{
-            width: `${Math.max(0, Math.min(100, dimension.score * 25))}%`,
-          }}
-        />
+    <article className={styles.dimension}>
+      <h3>{DIMENSION_LABELS[dimension.dimension] ?? dimension.dimension}</h3>
+      <span className={styles.score}>
+        {dimension.score.toFixed(1)} / 4<small>estimate</small>
+      </span>
+      <div className={styles.bar} aria-hidden="true">
+        <span style={{ width: `${Math.max(0, Math.min(100, dimension.score * 25))}%` }} />
       </div>
+      <span className={styles.read}>
+        {scoreLabel(dimension.score)} · <span data-tone={confidence.tone}>{confidence.text}</span>
+      </span>
+
+      <p>{dimension.rationale}</p>
 
       {dimension.evidence.length > 0 ? (
-        <ul className="evidence-list">
+        <ul className={styles.evidence}>
           {dimension.evidence.map((moment) => (
-            <li
-              key={`${moment.seq}-${moment.evidenceHash}`}
-              className="evidence-row"
-            >
-              <span className="evidence-time">
+            <li key={`${moment.seq}-${moment.evidenceHash}`}>
+              <a className={`${styles.anchor} mono`} href={`#ev-${moment.seq}`}
+                aria-label={`Evidence at ${relativeTime(moment.occurredAt, startedAt)}`}>
                 {relativeTime(moment.occurredAt, startedAt)}
-              </span>
+              </a>
               <span>
-                <span style={{ color: "var(--muted)" }}>
+                <span>
                   {MOMENT_LABELS[moment.kind] ?? moment.kind}
-                  {moment.codeRevision !== undefined
-                    ? ` · rev ${moment.codeRevision}`
-                    : ""}
+                  {moment.codeRevision !== undefined ? ` · rev ${moment.codeRevision}` : ""}
                   {" — "}
                 </span>
                 {moment.summary}
@@ -91,20 +68,13 @@ export function DimensionCard({
           ))}
         </ul>
       ) : (
-        <p
-          style={{
-            color: "var(--muted)",
-            fontSize: 12,
-            marginTop: 12,
-            fontStyle: "italic",
-          }}
-        >
+        <p className={styles.weak}>
           {/* Saying so is more honest than an empty section that looks like a
               rendering bug. */}
           No evidence was captured for this dimension, so the score above is a
           weak signal.
         </p>
       )}
-    </section>
+    </article>
   );
 }

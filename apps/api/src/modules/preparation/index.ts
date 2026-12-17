@@ -33,6 +33,7 @@ const ConfirmBody = z.object({
 }).strict();
 
 export interface PreparationModuleOptions {
+  maintenance?: Array<() => Promise<void>>;
   store?: PreparationStore;
   analyzer?: ResumeAnalyzer;
 }
@@ -49,13 +50,16 @@ export async function registerPreparationModule(app: FastifyInstance, opts: Prep
       .finally(() => { purgeWork = undefined; });
     return purgeWork;
   };
-  const retentionTimer = setInterval(() => { void purgeExpired(); }, 60 * 60_000);
-  retentionTimer.unref();
-  app.addHook("onReady", purgeExpired);
-  app.addHook("onClose", async () => {
-    clearInterval(retentionTimer);
-    await purgeWork;
-  });
+  if (opts.maintenance) opts.maintenance.push(purgeExpired);
+  else {
+    const retentionTimer = setInterval(() => { void purgeExpired(); }, 60 * 60_000);
+    retentionTimer.unref();
+    app.addHook("onReady", purgeExpired);
+    app.addHook("onClose", async () => {
+      clearInterval(retentionTimer);
+      await purgeWork;
+    });
+  }
 
   async function owned(id: string, userId: string): Promise<PreparationRecord | null> {
     const record = await store.get(id);

@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Navigation } from "../../components/Shell";
-import { Button } from "../../components/ui/Primitives";
+import { Button, Segmented } from "../../components/ui/Primitives";
 import { Icon, type IconName } from "../../components/ui/Icon";
 import { apiFetch, SignInRequired } from "../../lib/api-client";
 import { apiUrl } from "../../lib/public-config";
 import styles from "./Setup.module.css";
 
 /**
- * Setup: one screen, one Start.
+ * Setup: one settings sheet, one Start.
  *
- * Mode, problem, interviewer style, length, and an optional resume. The problem
+ * Mode, problem, interviewer style, length, and an optional resume on the left;
+ * a summary of the actual choices and the one action on the right. The problem
  * is rewritten into a fresh story when the session is created, so the catalogue
  * shows only difficulty and topics.
  */
@@ -23,21 +24,39 @@ interface Catalogue { problems: Array<{ ref: string; difficulty: string; topics:
 interface Fact { id: string; category: string; claim: string }
 interface Preparation { id: string; status: string; analysis: { facts: Fact[] } | null }
 
-const STYLES: Array<{ id: Style; title: string; text: string }> = [
-  { id: "SUPPORTIVE", title: "Supportive", text: "Confirms direction, nudges sooner. 3 hints." },
-  { id: "NEUTRAL", title: "Neutral", text: "Even and professional, like most real interviews. 2 hints." },
-  { id: "TOUGH", title: "Tough", text: "Terse, pushes on weak reasoning. 1 hint." },
+const STYLES: Array<{ id: Style; title: string; text: string; hints: number }> = [
+  { id: "SUPPORTIVE", title: "Supportive", text: "Confirms direction and nudges sooner.", hints: 3 },
+  { id: "NEUTRAL", title: "Neutral", text: "Even and professional, like most real interviews.", hints: 2 },
+  { id: "TOUGH", title: "Tough", text: "Terse, and pushes on weak reasoning.", hints: 1 },
 ];
+const cap = (value: string) => value[0] + value.slice(1).toLowerCase();
 
-function Choice<T extends string | number>({ name, value, current, onChange, title, text, icon }: {
-  name: string; value: T; current: T; onChange: (value: T) => void; title: string; text?: string; icon?: IconName;
+/**
+ * A group of wide radio rows. The inputs are native radios inside a labelled
+ * fieldset; one backplate moves to the checked row while the labels stay put.
+ */
+function Rows<T extends string>({ legend, name, value, onChange, options, columns = 1 }: {
+  legend: string; name: string; value: T; onChange: (value: T) => void; columns?: 1 | 2;
+  options: ReadonlyArray<{ value: T; title: string; text: string; icon?: IconName; meta?: ReactNode }>;
 }) {
+  const index = Math.max(0, options.findIndex((option) => option.value === value));
   return (
-    <label className={styles.choice} data-card data-checked={current === value}>
-      <input type="radio" name={name} checked={current === value} onChange={() => onChange(value)} />
-      <strong>{icon && <Icon name={icon} />}{title}<i className={styles.tick} aria-hidden /></strong>
-      {text && <span>{text}</span>}
-    </label>
+    <fieldset className={styles.rows} data-columns={columns} style={{ "--n": options.length, "--i": index } as CSSProperties}>
+      <legend className="sr-only">{legend}</legend>
+      <span className={styles.plate} aria-hidden />
+      {options.map((option) => (
+        <label key={option.value} className={styles.rowChoice} data-checked={option.value === value}>
+          <input type="radio" name={name} checked={option.value === value} onChange={() => onChange(option.value)} />
+          {option.icon && <Icon name={option.icon} />}
+          <span className={styles.rowText}>
+            <strong>{option.title}</strong>
+            <span>{option.text}</span>
+          </span>
+          {option.meta && <span className={styles.rowMeta}>{option.meta}</span>}
+          <i className={styles.tick} aria-hidden />
+        </label>
+      ))}
+    </fieldset>
   );
 }
 
@@ -54,6 +73,7 @@ export default function SetupPage() {
   const [preparation, setPreparation] = useState<Preparation | null>(null);
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const [analyzing, setAnalyzing] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
@@ -72,13 +92,13 @@ export default function SetupPage() {
     } catch { /* defaults */ }
   }, []);
 
-  const handle = (cause: unknown, fallback: string) => {
+  const handle = (cause: unknown, fallback: string, report: (message: string) => void = setError) => {
     if (cause instanceof SignInRequired) { window.location.assign("/login?next=/start"); return; }
-    setError(cause instanceof Error && cause.message ? cause.message : fallback);
+    report(cause instanceof Error && cause.message ? cause.message : fallback);
   };
 
   async function analyzeResume() {
-    setAnalyzing(true); setError(null);
+    setAnalyzing(true); setResumeError(null);
     try {
       const response = await apiFetch("/v1/preparations", {
         method: "POST",
@@ -89,7 +109,7 @@ export default function SetupPage() {
       const next = (await response.json()) as Preparation;
       setPreparation(next);
       setConfirmed(new Set());
-    } catch (cause) { handle(cause, "The resume could not be analysed. You can start without it."); }
+    } catch (cause) { handle(cause, "The resume could not be analysed. You can start without it.", setResumeError); }
     finally { setAnalyzing(false); }
   }
 
@@ -138,121 +158,142 @@ export default function SetupPage() {
     } catch (cause) { handle(cause, "That interview could not be ended."); setStarting(false); }
   }
 
-  const pasteReady = source !== "PASTE" || pasted.trim().length >= 40;
-  const counts = catalogue ? (["EASY", "MEDIUM", "HARD"] as const).map((d) => [d, catalogue.problems.filter((p) => p.difficulty === d).length] as const) : [];
+  const pasteBlocked = catalogue ? !catalogue.pasteAvailable : false;
+  const pasteShort = source === "PASTE" && pasted.trim().length < 40;
+  const available = catalogue ? (["EASY", "MEDIUM", "HARD"] as const).filter((d) => catalogue.problems.some((p) => p.difficulty === d)) : [];
+  const facts = preparation?.analysis?.facts ?? [];
+  const problemSummary = source === "PASTE" ? "Your own problem" : difficulty === "ANY" ? "Surprise · any difficulty" : `Surprise · ${cap(difficulty)}`;
+  const hints = STYLES.find((item) => item.id === style)?.hints ?? 0;
 
   return (
     <>
       <div className={styles.bar}><Navigation /></div>
       <div className={styles.page}>
         <header className={styles.header} data-enter>
-          <p className={styles.eyebrow}>New interview</p>
           <h1>Set up the room</h1>
           <p>You talk through a coding problem with an AI interviewer, write Python, and get an evidence-based report afterwards.</p>
         </header>
 
-        <section className={styles.section} data-card="quiet" data-enter="1" aria-labelledby="mode">
-          <h2 id="mode">Mode</h2>
-          <div className={styles.grid2}>
-            <Choice name="format" value="VOICE" current={format} onChange={setFormat} title="Voice" icon="mic" text="Speak with the interviewer, like a real onsite. Needs a microphone." />
-            <Choice name="format" value="CHAT" current={format} onChange={setFormat} title="Chat" icon="notes" text="Type with the interviewer. Same interviewer, no microphone." />
-          </div>
-        </section>
+        <div className={styles.sheet}>
+          <div className={styles.groups} data-enter="1">
+            <section className={styles.group} aria-labelledby="mode">
+              <h2 id="mode">Mode</h2>
+              <Rows legend="Mode" name="format" value={format} onChange={setFormat} columns={2} options={[
+                { value: "VOICE", title: "Voice", icon: "mic", text: "Speak with the interviewer, like a real onsite. Needs a microphone." },
+                { value: "CHAT", title: "Chat", icon: "notes", text: "Type with the interviewer. Same interviewer, no microphone." },
+              ]} />
+            </section>
 
-        <section className={styles.section} data-card="quiet" data-enter="2" aria-labelledby="problem">
-          <h2 id="problem">Problem</h2>
-          <div className={styles.grid2}>
-            <Choice name="source" value="BANK" current={source} onChange={setSource} title="Surprise me" text="An original problem, retold in a fresh story each time." />
-            <Choice name="source" value="PASTE" current={source} onChange={setSource} title="Paste your own" text="Practise a specific problem. Used for this session only." />
-          </div>
-          {source === "BANK" ? (
-            <div className={styles.inline} role="radiogroup" aria-label="Difficulty">
-              <Choice name="difficulty" value="ANY" current={difficulty} onChange={setDifficulty} title="Any difficulty" />
-              {counts.filter(([, n]) => n > 0).map(([d]) => (
-                <Choice key={d} name="difficulty" value={d} current={difficulty} onChange={setDifficulty} title={d[0] + d.slice(1).toLowerCase()} />
-              ))}
-            </div>
-          ) : (
-            <label className={styles.field}>
-              <span>Problem statement, with at least one example</span>
-              <textarea value={pasted} onChange={(event) => setPasted(event.target.value)} rows={7} maxLength={12_000}
-                placeholder="Paste the full problem here. It is rewritten into a new story, and only its examples are used as tests."
-                disabled={catalogue ? !catalogue.pasteAvailable : false} />
-              {catalogue && !catalogue.pasteAvailable && <small>Pasting needs the text model, which is not configured on the server.</small>}
-            </label>
-          )}
-        </section>
-
-        <section className={styles.section} data-card="quiet" data-enter="3" aria-labelledby="style">
-          <h2 id="style">Interviewer style</h2>
-          <div className={styles.grid3}>
-            {STYLES.map((item) => <Choice key={item.id} name="style" value={item.id} current={style} onChange={setStyle} title={item.title} text={item.text} />)}
-          </div>
-        </section>
-
-        <section className={styles.section} data-card="quiet" data-enter="4" aria-labelledby="length">
-          <h2 id="length">Length</h2>
-          <div className={styles.inline}>
-            {([30, 45, 60] as const).map((value) => <Choice key={value} name="minutes" value={value} current={minutes} onChange={setMinutes} title={`${value} minutes`} />)}
-          </div>
-        </section>
-
-        <details className={styles.section} data-card="quiet" data-enter="5">
-          <summary><h2>Resume warm-up <small>optional</small></h2></summary>
-          <p className={styles.help}>Paste your resume and the interviewer opens with one question about something you confirm. The text is deleted after 24 hours.</p>
-          {!preparation ? (
-            <>
-              <label className={styles.field}>
-                <span>Resume text</span>
-                <textarea value={resumeText} onChange={(event) => setResumeText(event.target.value)} rows={5} maxLength={50_000} />
-              </label>
-              <label className={styles.check}>
-                <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
-                <span>I agree to this text being processed by the AI model to prepare my interview.</span>
-              </label>
-              <Button onClick={() => void analyzeResume()} loading={analyzing} disabled={!consent || resumeText.trim().length < 40}>Find talking points</Button>
-            </>
-          ) : (
-            <fieldset className={styles.facts}>
-              <legend>Tick what is true and fair to ask about</legend>
-              {(preparation.analysis?.facts ?? []).slice(0, 12).map((fact) => (
-                <label key={fact.id} className={styles.check}>
-                  <input type="checkbox" checked={confirmed.has(fact.id)} onChange={(event) => {
-                    const next = new Set(confirmed);
-                    if (event.target.checked) next.add(fact.id); else next.delete(fact.id);
-                    setConfirmed(next);
-                  }} />
-                  <span>{fact.claim}</span>
-                </label>
-              ))}
-              {!preparation.analysis?.facts.length && <p className={styles.help}>No talking points were found. The interview will start with the problem.</p>}
-            </fieldset>
-          )}
-        </details>
-
-        <footer className={styles.footer} data-card="signal quiet" data-enter="6">
-          <dl className={styles.summary} aria-label="Your interview">
-            <div><dt>Mode</dt><dd>{format === "VOICE" ? "Voice" : "Chat"}</dd></div>
-            <div><dt>Problem</dt><dd>{source === "PASTE" ? "Your own" : difficulty === "ANY" ? "Any difficulty" : difficulty[0] + difficulty.slice(1).toLowerCase()}</dd></div>
-            <div><dt>Style</dt><dd>{style[0] + style.slice(1).toLowerCase()}</dd></div>
-            <div><dt>Length</dt><dd>{minutes} min</dd></div>
-          </dl>
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
-              {active && (
-                <span className={styles.activeActions}>
-                  <a href={`/interview/${active}`}>Resume it</a>
-                  <button type="button" onClick={() => void endActive()}>End it and start this one</button>
-                </span>
+            <section className={styles.group} aria-labelledby="problem">
+              <h2 id="problem">Problem</h2>
+              <Rows legend="Problem source" name="source" value={source} onChange={setSource} columns={2} options={[
+                { value: "BANK", title: "Surprise me", text: "An original problem, retold in a fresh story each time." },
+                { value: "PASTE", title: "Paste your own", text: "Practise a specific problem. Used for this session only." },
+              ]} />
+              {source === "BANK" ? (
+                <Segmented legend="Difficulty" name="difficulty" value={difficulty} onChange={setDifficulty}
+                  options={[{ value: "ANY" as Difficulty, label: "Any" }, ...available.map((d) => ({ value: d as Difficulty, label: cap(d) }))]} />
+              ) : (
+                <div className={styles.field}>
+                  <label htmlFor="pasted">Problem statement, with at least one example</label>
+                  <textarea id="pasted" value={pasted} onChange={(event) => setPasted(event.target.value)} rows={7} maxLength={12_000}
+                    aria-describedby="pasted-help" aria-invalid={pasted.trim().length > 0 && pasteShort}
+                    placeholder="Paste the full problem here." disabled={pasteBlocked} />
+                  <p id="pasted-help" className={styles.fieldHelp} data-kind={pasteBlocked ? "warn" : undefined}>
+                    {pasteBlocked
+                      ? "Pasting needs the text model, which is not configured on the server."
+                      : pasteShort
+                        ? `It is rewritten into a new story, and only its examples are used as tests. At least 40 characters are needed (${pasted.trim().length} so far).`
+                        : "It is rewritten into a new story, and only its examples are used as tests."}
+                  </p>
+                </div>
               )}
-            </p>
-          )}
-          <Button variant="primary" size="lg" loading={starting} disabled={!catalogue || !pasteReady} onClick={() => void start()}>
-            {starting ? "Preparing your problem…" : "Enter the room"}
-          </Button>
-          <small>{starting ? "Writing a fresh version of the problem. This takes a few seconds." : format === "VOICE" ? "You connect your microphone in the room; the clock starts when you press Start there." : "The clock starts when you press Start in the room."}</small>
-        </footer>
+            </section>
+
+            <section className={styles.group} aria-labelledby="style">
+              <h2 id="style">Interviewer style</h2>
+              <Rows legend="Interviewer style" name="style" value={style} onChange={setStyle} options={STYLES.map((item) => ({
+                value: item.id, title: item.title, text: item.text, meta: `${item.hints} ${item.hints === 1 ? "hint" : "hints"}`,
+              }))} />
+            </section>
+
+            <section className={styles.group} aria-labelledby="length">
+              <h2 id="length">Length</h2>
+              <Segmented legend="Interview length" hideLegend name="minutes" value={minutes} onChange={setMinutes}
+                options={([30, 45, 60] as const).map((value) => ({ value, label: `${value} min` }))} />
+            </section>
+
+            <details className={`${styles.group} ${styles.resume}`}>
+              <summary><h2>Resume warm-up</h2><small>Optional</small></summary>
+              <div className={styles.resumeBody}>
+                <p className={styles.help}>Paste your resume and the interviewer opens with one question about something you confirm. The text is deleted after 24 hours. You can start without it.</p>
+                {resumeError && <p role="alert" className={styles.error}>{resumeError}</p>}
+                {!preparation ? (
+                  <>
+                    <div className={styles.field}>
+                      <label htmlFor="resume">Resume text</label>
+                      <textarea id="resume" value={resumeText} onChange={(event) => setResumeText(event.target.value)} rows={5} maxLength={50_000} />
+                    </div>
+                    <label className={styles.check}>
+                      <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+                      <span>I agree to this text being processed by the AI model to prepare my interview.</span>
+                    </label>
+                    <div>
+                      <Button onClick={() => void analyzeResume()} loading={analyzing} busyLabel="Finding talking points…" disabled={!consent || resumeText.trim().length < 40}>Find talking points</Button>
+                    </div>
+                  </>
+                ) : facts.length > 0 ? (
+                  <fieldset className={styles.facts}>
+                    <legend>Tick what is true and fair to ask about</legend>
+                    {facts.slice(0, 12).map((fact) => (
+                      <label key={fact.id} className={styles.check}>
+                        <input type="checkbox" checked={confirmed.has(fact.id)} onChange={(event) => {
+                          const next = new Set(confirmed);
+                          if (event.target.checked) next.add(fact.id); else next.delete(fact.id);
+                          setConfirmed(next);
+                        }} />
+                        <span>{fact.claim}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : (
+                  <p className={styles.help}>No talking points were found. The interview will start with the problem.</p>
+                )}
+              </div>
+            </details>
+          </div>
+
+          <aside className={styles.side} data-card="feature" data-enter="2" aria-labelledby="your-interview">
+            <h2 id="your-interview">Your interview</h2>
+            <dl className={styles.summary}>
+              <div><dt>Mode</dt><dd>{format === "VOICE" ? "Voice" : "Chat"}</dd></div>
+              <div><dt>Problem</dt><dd>{problemSummary}</dd></div>
+              <div><dt>Style</dt><dd>{cap(style)} · {hints} {hints === 1 ? "hint" : "hints"}</dd></div>
+              <div><dt>Length</dt><dd>{minutes} min</dd></div>
+              {preparation && confirmed.size > 0 && <div><dt>Warm-up</dt><dd>{confirmed.size} talking {confirmed.size === 1 ? "point" : "points"}</dd></div>}
+            </dl>
+            {error && (
+              <div role="alert" className={styles.error}>
+                <p>{error}</p>
+                {active && (
+                  <p className={styles.activeActions}>
+                    <a href={`/interview/${active}`}>Resume it</a>
+                    <button type="button" onClick={() => void endActive()}>End it and start this one</button>
+                  </p>
+                )}
+              </div>
+            )}
+            <Button variant="primary" size="lg" loading={starting} busyLabel="Preparing your problem…" disabled={!catalogue || pasteShort || (source === "PASTE" && pasteBlocked)} onClick={() => void start()}>
+              Enter the room
+            </Button>
+            <small aria-live="polite">
+              {starting ? "Writing a fresh version of the problem. This takes a few seconds."
+                : !catalogue && !error ? "Loading the problem catalogue…"
+                  : format === "VOICE" ? "You connect your microphone in the room; the clock starts when you press Start there."
+                    : "The clock starts when you press Start in the room."}
+            </small>
+          </aside>
+        </div>
       </div>
     </>
   );

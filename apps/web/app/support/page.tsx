@@ -1,20 +1,12 @@
 import styles from "../Screens.module.css";
 import { Navigation, Footer } from "../../components/Shell";
-import { AccountMenu } from "../../components/AccountMenu";
 
 export default function SupportPage() {
   const email = process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
   return (
-    <section className={styles.page}>
+    <section className={`${styles.page} ${styles.narrow}`}>
       <Navigation />
-      <div className="policy-shell">
-        <nav className="history-nav">
-          <a href="/" className="brand">
-            <span className="brand-mark">ML</span>
-            <span className="brand-name">Master Leeter</span>
-          </a>
-          <AccountMenu />
-        </nav>
+      <div className={styles.prose}>
         <header data-enter>
           <div className="eyebrow">Beta support</div>
           <h1>Something went wrong?</h1>
@@ -24,7 +16,7 @@ export default function SupportPage() {
             investigate without reading your transcript.
           </p>
         </header>
-        <section data-card="quiet" data-reveal>
+        <section>
           <h2>Before contacting support</h2>
           <p>
             For microphone problems, confirm browser permission, select the
@@ -33,7 +25,7 @@ export default function SupportPage() {
             few minutes and retry once.
           </p>
         </section>
-        <section data-card="quiet" data-reveal>
+        <section>
           <h2>Private diagnostic reports</h2>
           <p>
             The in-app report includes only category, connection and voice
@@ -43,7 +35,7 @@ export default function SupportPage() {
             expires after 30 days.
           </p>
         </section>
-        <section data-card="quiet" data-reveal>
+        <section>
           <h2>Contact</h2>
           {email ? (
             <p>
@@ -61,7 +53,7 @@ export default function SupportPage() {
             transcripts or microphone recordings.
           </p>
         </section>
-        <section data-card="quiet" data-reveal>
+        <section>
           <h2>Urgent privacy request</h2>
           <p>
             Use Settings for data or account deletion. If the app reports a

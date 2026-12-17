@@ -111,7 +111,7 @@
     "$value": "14px"
   },
   "radius-control": {
-    "$value": "10px"
+    "$value": "8px"
   },
   "ease-out": {
     "$value": "cubic-bezier(.2,.8,.2,1)"
