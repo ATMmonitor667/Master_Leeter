@@ -38,6 +38,8 @@ export class GeminiLive implements LiveProvider {
     return new Promise((resolve, reject) => {
       let ready = false;
       const socket = new WebSocket(credential.wsUrl);
+      // Decode binary messages in wire order without racing async Blob reads.
+      socket.binaryType = "arraybuffer";
       this.socket = socket;
       const timer = setTimeout(() => { if (!ready) { reject(new Error("LIVE_CONNECT_TIMEOUT")); socket.close(); } }, 12_000);
 
@@ -50,22 +52,22 @@ export class GeminiLive implements LiveProvider {
         this.events.closed({ code: event.code, reason: event.reason, expected: this.closing });
       };
       socket.onmessage = (event) => {
-        void this.decode(event.data).then((message) => {
-          if (!message) return;
-          if (pick(message, "setupComplete", "setup_complete") !== undefined && !ready) {
-            ready = true;
-            clearTimeout(timer);
-            resolve();
-          }
-          this.handle(message);
-        });
+        if (this.socket !== socket) return;
+        const message = this.decode(event.data);
+        if (!message) return;
+        if (pick(message, "setupComplete", "setup_complete") !== undefined && !ready) {
+          ready = true;
+          clearTimeout(timer);
+          resolve();
+        }
+        this.handle(message);
       };
     });
   }
 
-  private async decode(data: unknown): Promise<Json | null> {
+  private decode(data: unknown): Json | null {
     try {
-      const text = typeof data === "string" ? data : data instanceof Blob ? await data.text() : new TextDecoder().decode(data as ArrayBuffer);
+      const text = typeof data === "string" ? data : new TextDecoder().decode(data as ArrayBuffer);
       return JSON.parse(text) as Json;
     } catch { return null; }
   }

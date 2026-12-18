@@ -24,6 +24,14 @@ export const colors = {
     "light": "#ffffff",
     "dark": "#0a101b"
   },
+  "editor-line": {
+    "light": "#f6f8fc",
+    "dark": "#121b2c"
+  },
+  "editor-selection": {
+    "light": "#dfe7f3",
+    "dark": "#1f3050"
+  },
   "line": {
     "light": "#bec9d8",
     "dark": "#29364d"
@@ -52,6 +60,10 @@ export const colors = {
     "light": "#2c3b52",
     "dark": "#d3deee"
   },
+  "faint": {
+    "light": "#41536d",
+    "dark": "#93a3bb"
+  },
   "accent": {
     "light": "#3449b5",
     "dark": "#93a2ff"
@@ -61,8 +73,8 @@ export const colors = {
     "dark": "#b3beff"
   },
   "accent-soft": {
-    "light": "#e6eafb",
-    "dark": "#1b2547"
+    "light": "#d9e0fb",
+    "dark": "#24356b"
   },
   "blue": {
     "light": "#086b84",

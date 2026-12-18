@@ -9,14 +9,15 @@ import type { LoadedScenario } from "../scenario/loader.js";
  * the format and the style. It rides inside the session's immutable snapshot
  * (the `scenario_snapshot` JSON column), so no schema change is needed.
  */
-export interface LivePin {
+export type LivePin = {
   format: InterviewFormat;
   style: InterviewStyle;
   minutes: number;
-  problem: InterviewProblem;
-  /** Confirmed resume claims for the optional warm-up question. */
+  /** Only the claims confirmed by the candidate. */
   resumeFacts?: string[];
-}
+} & ({ kind?: "CODING"; problem: InterviewProblem } | { kind: "BEHAVIORAL"; problem: null });
+
+export const BEHAVIORAL_RUBRIC = "rubric-behavioral-v1";
 
 export const MODE_FOR_STYLE: Record<InterviewStyle, InterviewMode> = { SUPPORTIVE: "LEARNING", NEUTRAL: "MOCK", TOUGH: "STRICT" };
 export const TONE_FOR_STYLE: Record<InterviewStyle, InterviewerTone> = { SUPPORTIVE: "EXTRA_NICE", NEUTRAL: "NORMAL", TOUGH: "MEAN" };
@@ -30,6 +31,22 @@ const LEVEL = { EASY: "JUNIOR", MEDIUM: "MID", HARD: "SENIOR" } as const;
  * approach as the one solution family, hints and follow-ups.
  */
 export function snapshotFor(pin: LivePin): LoadedScenario {
+  if (pin.kind === "BEHAVIORAL") {
+    const version: InterviewScenarioVersion = {
+      id: "behavioral@1", scenarioId: "behavioral", version: 1, status: "ACTIVE",
+      provenance: { type: "ORIGINAL", author: "Master Leeter", reviewNotes: "Behavioral practice" },
+      target: { level: "MID", topics: ["collaboration", "ownership", "reflection"], expectedMinutes: pin.minutes },
+      oralBrief: { openingScript: "Tell me about a project you owned.", repeatVariants: ["What was your responsibility on that project?"] },
+      facts: [], examples: [], visibleStarterTests: [], hiddenTests: [], probes: [], followUps: [],
+      solutionFamilies: [{ id: "star", name: "Situation, task, action and result", timeComplexity: "N/A", spaceComplexity: "N/A",
+        recognitionSignals: [], invariants: [], failureModes: [], isOptimal: false }],
+      hintLadder: (["What happened?", "What was your role?", "What did you do?", "What changed?"] as const)
+        .map((text, i) => ({ level: (i + 1) as 1 | 2 | 3 | 4, text, scoreImpact: 0 })),
+      rubricId: BEHAVIORAL_RUBRIC,
+    };
+    return { version, contentHash: `sha256:${createHash("sha256").update(JSON.stringify({ version, pin })).digest("hex")}`,
+      sourcePath: "behavioral", live: pin };
+  }
   const p = pin.problem;
   const version: InterviewScenarioVersion = {
     id: `${p.sourceId}@1`,

@@ -102,8 +102,8 @@ async function fixtures(page: Page, options: { sessions?: unknown[]; failSession
       route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
     if (method === "OPTIONS")
       return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" } });
-    if (path === "/v1/problems") return json({ problems: [{ ref: "fixture", difficulty: "EASY", topics: ["arrays"] }], pasteAvailable: true });
-    if (path === "/v1/interview-sessions" && method === "POST") return json({ sessionId: id });
+    if (path === "/v1/problems") return json({ problems: [{ ref: "fixture", difficulty: "EASY", topics: ["arrays"] }], pasteAvailable: true, liveAvailable: true, chatAvailable: true });
+    if (path === "/v1/interview-sessions" && method === "POST") return json({ sessionId: request.postDataJSON().format === "VOICE" ? voiceId : id });
     if (path === "/v1/interview-sessions")
       return options.failSessions ? json({ error: "Synthetic outage" }, 503) : json({ sessions: options.sessions ?? sessions, nextCursor: null });
     if (path.endsWith("/report")) return json({ report });
@@ -186,12 +186,33 @@ test("navigation marks the current route", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "History" }).first()).toHaveAttribute("aria-current", "page");
 });
 
+for (const mode of ["voice", "chat"] as const) {
+  test(`the ${mode} link overrides a previous mode and opens the correct room`, async ({ page }) => {
+    await page.addInitScript((previous) => {
+      localStorage.setItem("ml-setup", JSON.stringify({ format: previous }));
+      localStorage.setItem("ml-oral-only", "1");
+    }, mode === "voice" ? "CHAT" : "VOICE");
+    await page.goto("/");
+    await page.getByRole("link", { name: mode === "voice" ? "Live voice interview" : "Chat interview" }).first().click();
+    await page.getByRole("button", { name: `Enter ${mode} room` }).click();
+    if (mode === "voice") {
+      await expect(page.getByRole("button", { name: "Start voice interview" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Message the interviewer" })).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("textbox", { name: "Message the interviewer" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Start voice interview" })).toHaveCount(0);
+      await showCode(page);
+      await expect(page.getByRole("region", { name: "Problem statement" })).toBeVisible();
+    }
+  });
+}
+
 test("setup, chat room, tests, tabs and ending with keyboard", async ({ page }) => {
   await page.goto("/start");
   await page.getByRole("radio", { name: /Chat/ }).check();
   await page.getByRole("radio", { name: /Tough/ }).check();
   await expect(page.getByLabel("Your interview")).toBeVisible().catch(() => {});
-  await page.getByRole("button", { name: "Enter the room" }).press("Enter");
+  await page.getByRole("button", { name: "Enter chat room" }).press("Enter");
   await expect(page).toHaveURL(new RegExp(`/interview/${id}`));
 
   await showCode(page);
@@ -253,7 +274,7 @@ test("blocked microphone permission is explained and retryable", async ({ page }
     };
   });
   await page.goto(`/interview/${voiceId}`);
-  await page.getByRole("button", { name: "Connect microphone" }).click();
+  await page.getByRole("button", { name: "Start voice interview" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Microphone access was blocked" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry" })).toBeEnabled();
   await expect(page.getByRole("status", { name: /Connection lost/ })).toBeVisible();

@@ -99,4 +99,16 @@ describe("independent evidence-backed graders", () => {
     await expect(evaluator.evaluate(events, "rubric-coding-v1", context)).rejects.toThrow("EVALUATOR_CIRCUIT_OPEN");
     expect(generate).toHaveBeenCalledTimes(1);
   });
+
+  it("records the actual model for each grade when the primary is out of quota", async () => {
+    const { events, context } = fixture();
+    const primary = new GeminiClient({ model: "primary", apiKey: "fixture" });
+    const backup = new GeminiClient({ model: "backup", apiKey: "fixture" });
+    const generate = vi.spyOn(primary, "generateJson").mockRejectedValue(new GeminiError("quota", "RATE_LIMITED", 429));
+    vi.spyOn(backup, "generateJson").mockResolvedValueOnce(grade()).mockResolvedValueOnce(grade(true));
+    const result = await new IndependentGeminiEvaluator(primary, undefined, backup).evaluate(events, "rubric-coding-v1", context);
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(result.solutionGrade?.model).toBe("backup");
+    expect(result.transcriptGrade?.model).toBe("backup");
+  });
 });

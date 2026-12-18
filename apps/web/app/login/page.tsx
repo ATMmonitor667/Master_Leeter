@@ -9,7 +9,8 @@ function destination(): string {
   const next = new URLSearchParams(window.location.search).get("next");
   return next &&
     (/^\/(?:interview|report)\/[a-f0-9-]{36}$/.test(next) ||
-      ["/start", "/dashboard", "/history", "/settings"].includes(next))
+      /^\/start\?mode=behavioral(?:&format=(chat|voice))?$/.test(next) ||
+      ["/start", "/start?mode=voice", "/start?mode=chat", "/dashboard", "/history", "/settings"].includes(next))
     ? next
     : "/start";
 }

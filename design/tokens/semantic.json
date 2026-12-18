@@ -23,6 +23,14 @@
     "$type": "color",
     "$value": "light-dark(#ffffff, #0a101b)"
   },
+  "editor-line": {
+    "$type": "color",
+    "$value": "light-dark(#f6f8fc, #121b2c)"
+  },
+  "editor-selection": {
+    "$type": "color",
+    "$value": "light-dark(#dfe7f3, #1f3050)"
+  },
   "line": {
     "$type": "color",
     "$value": "light-dark(#bec9d8, #29364d)"
@@ -51,6 +59,10 @@
     "$type": "color",
     "$value": "light-dark(#2c3b52, #d3deee)"
   },
+  "faint": {
+    "$type": "color",
+    "$value": "light-dark(#41536d, #93a3bb)"
+  },
   "accent": {
     "$type": "color",
     "$value": "light-dark(#3449b5, #93a2ff)"
@@ -61,7 +73,7 @@
   },
   "accent-soft": {
     "$type": "color",
-    "$value": "light-dark(#e6eafb, #1b2547)"
+    "$value": "light-dark(#d9e0fb, #24356b)"
   },
   "blue": {
     "$type": "color",
@@ -124,5 +136,14 @@
   },
   "ease-expo": {
     "$value": "cubic-bezier(.16,1,.3,1)"
+  },
+  "star": {
+    "$value": "light-dark(#ffffff00, #e4e7ef0a)"
+  },
+  "nebula-violet": {
+    "$value": "light-dark(#ffffff00, #93a2ff0a)"
+  },
+  "nebula-cyan": {
+    "$value": "light-dark(#ffffff00, #4bdfff0a)"
   }
 }

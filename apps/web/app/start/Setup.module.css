@@ -1,19 +1,19 @@
 @layer components {
   .bar { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
   .bar nav { margin-bottom: 0; }
-  .page { max-width: 1200px; margin: 0 auto; padding: 40px 32px 96px; }
-  .header { display: grid; gap: 8px; margin-bottom: 32px; }
-  .header h1 { margin: 0; font-size: clamp(2.25rem, 3.4vw, 2.75rem); line-height: 1.1; letter-spacing: -0.03em; }
+  .page { max-width: 1200px; margin: 0 auto; padding: 24px 32px 72px; }
+  .header { display: grid; gap: 8px; margin-bottom: 20px; }
+  .header h1 { margin: 0; line-height: 1.2; letter-spacing: -0.02em; }
   .header p { margin: 0; color: var(--muted); max-width: 60ch; }
 
-  /* A settings sheet: ruled groups on the left, a sticky summary on the right. */
-  .sheet { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 48px; align-items: start; }
-  .groups { display: grid; min-width: 0; }
-  .group { display: grid; gap: 14px; padding: 24px 0; border-top: 1px solid var(--line); min-width: 0; }
-  .group h2 { margin: 0; font-size: 1.25rem; letter-spacing: -0.02em; }
+  /* A settings sheet: grouped panels on the left, a sticky summary on the right. */
+  .sheet { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 8px; align-items: start; }
+  .groups { display: grid; gap: 8px; min-width: 0; }
+  .group { display: grid; gap: 12px; padding: 16px 20px 20px; border-radius: var(--radius-panel); background: var(--panel); min-width: 0; }
+  .group h2 { margin: 0; font-size: 0.9375rem; letter-spacing: -0.01em; }
   .help { margin: 0; color: var(--muted); font-size: 0.875rem; max-width: 64ch; }
 
-  /* ── Radio rows with one moving backplate ───────────────────────────── */
+  /* ── Radio rows with one backplate ───────────────────────────── */
   .rows {
     position: relative;
     display: grid;
@@ -30,23 +30,23 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 64px;
-    padding: 10px 14px;
+    min-height: 56px;
+    padding: 8px 14px;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
     cursor: pointer;
     transition: border-color 140ms var(--ease-out);
   }
-  .rowChoice:hover { border-color: var(--border); }
-  .rowChoice[data-checked="true"] { border-color: var(--accent); }
+  .rowChoice:hover { border-color: var(--border-strong); }
+  .rowChoice[data-checked="true"] { border-color: transparent; }
   .rowChoice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
-  .rowChoice:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .rowChoice:has(input:focus-visible) { outline: 2px solid transparent; border-image: var(--ring) 1 / 2px / var(--ring-out, 4px); --ring-out: 2px; }
   .rowChoice > svg { flex: none; width: 20px; height: 20px; color: var(--muted); }
   .rowChoice[data-checked="true"] > svg { color: var(--accent); }
   .rowText { display: grid; gap: 2px; min-width: 0; flex: 1; }
-  .rowText span { color: var(--muted); font-size: 0.875rem; line-height: 1.4; }
+  .rowText span { color: var(--muted); font-size: 0.8125rem; line-height: 1.4; }
   .rowMeta { flex: none; color: var(--muted-strong); font: 0.8125rem var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* The backplate is sized to one row and slides to the checked one. Rows in a
+  /* The backplate is sized to one row and sits behind the checked one. Rows in a
      group share a height (grid rows of equal content, or one grid row). */
   .plate {
     position: absolute;
@@ -56,7 +56,6 @@
     border-radius: var(--radius-control);
     background: var(--accent-soft);
     pointer-events: none;
-    transition: translate 200ms var(--ease-out);
   }
   .rows { isolation: isolate; grid-auto-rows: 1fr; }
   .rows[data-columns="1"] .plate {
@@ -89,11 +88,11 @@
     border-right: 2px solid var(--on-accent);
     border-bottom: 2px solid var(--on-accent);
     rotate: 45deg;
-    scale: 0;
-    transition: scale 160ms var(--ease-out);
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
   }
   .rowChoice[data-checked="true"] .tick { background: var(--accent); border-color: var(--accent); }
-  .rowChoice[data-checked="true"] .tick::after { scale: 1; }
+  .rowChoice[data-checked="true"] .tick::after { opacity: 1; }
 
   /* ── Fields ─────────────────────────────────────────────────────────── */
   .field { display: grid; gap: 6px; }
@@ -102,13 +101,11 @@
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
-    background: var(--bg-soft);
+    background: var(--panel-raised);
     color: var(--text);
-    font: inherit;
     line-height: 1.5;
     resize: vertical;
   }
-  .field textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .fieldHelp { margin: 0; color: var(--muted); font-size: 0.8125rem; }
   .fieldHelp[data-kind="warn"] { color: var(--warn); }
   .check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.875rem; line-height: 1.45; min-height: 28px; }
@@ -116,23 +113,37 @@
   .facts { display: grid; gap: 10px; border: 0; padding: 0; margin: 0; }
   .facts legend { padding: 0; font-size: 0.875rem; font-weight: 500; color: var(--muted-strong); margin-bottom: 10px; }
 
-  /* ── Resume: native disclosure, a left rule when open ───────────────── */
-  .resume { border-bottom: 1px solid var(--line); }
+  /* ── Resume: native disclosure, indented when open ───────────────── */
+  .resume:not([open]) { gap: 0; padding-block: 12px; }
   .resume summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; min-height: 32px; }
   .resume summary::-webkit-details-marker { display: none; }
   .resume summary small { color: var(--muted); font-size: 0.8125rem; }
   .resume summary::after { content: "Show"; margin-left: auto; color: var(--accent); font-size: 0.875rem; font-weight: 500; }
   .resume[open] summary::after { content: "Hide"; }
-  .resumeBody { display: grid; gap: 14px; padding-left: 16px; border-left: 2px solid var(--accent); }
+  .resumeBody { display: grid; gap: 14px; padding-top: 12px; }
+  .resume[data-behavioral="true"] { grid-row: 3; }
+  .upload {
+    position: relative; display: flex; align-items: center; gap: 12px; padding: 18px;
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-control);
+    background: var(--panel-raised); color: var(--accent); cursor: pointer;
+  }
+  .upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .upload:focus-within, .upload:hover { border-color: var(--accent); }
+  .upload span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+  .upload small, .evidence { display: block; color: var(--muted); font-size: 0.8125rem; }
+  .evidence { margin-top: 4px; overflow-wrap: anywhere; }
+  .facts .check { padding: 10px 12px; border-radius: var(--radius-control); background: var(--panel-raised); }
+  .facts .check:has(input:checked) { background: var(--accent-soft); }
+  .facts legend { font-weight: 600; }
 
   /* ── Summary column ─────────────────────────────────────────────────── */
-  .side { display: grid; gap: 16px; padding: 24px; --card-position: sticky; top: 88px; }
-  .side h2 { margin: 0; font-size: 1.125rem; letter-spacing: -0.02em; }
+  .side { display: grid; gap: 12px; padding: 16px 20px 20px; --card-position: sticky; top: 56px; }
+  .side h2 { margin: 0; font-size: 0.9375rem; letter-spacing: -0.01em; }
   .summary { margin: 0; display: grid; }
-  .summary div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .summary div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
   .summary dt { color: var(--muted); font-size: 0.875rem; }
   .summary dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
-  .side > button { width: 100%; }
+  .side > button { justify-self: start; }
   .side small { color: var(--muted); font-size: 0.8125rem; line-height: 1.45; }
   .error { color: var(--err); font-size: 0.875rem; }
   .error p { margin: 0; }
@@ -140,7 +151,7 @@
   .activeActions a, .activeActions button { color: var(--text); text-decoration: underline; text-underline-offset: 3px; min-height: 28px; }
 
   @media (max-width: 1023px) {
-    .sheet { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    .sheet { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .side { --card-position: relative; top: auto; }
   }
   /* On a short screen the summary follows the form instead of sticking. */
@@ -154,7 +165,7 @@
       height: calc((100% - (var(--n) - 1) * var(--gap)) / var(--n));
       translate: 0 calc(var(--i) * (100% + var(--gap)));
     }
-    .side { padding: 20px; }
+    .group, .side { padding: 16px; }
   }
   @media (forced-colors: active) {
     .plate { display: none; }

@@ -8,6 +8,8 @@ import { z } from "zod";
 
 export const InterviewFormatSchema = z.enum(["VOICE", "CHAT"]);
 export type InterviewFormat = z.infer<typeof InterviewFormatSchema>;
+export const InterviewKindSchema = z.enum(["CODING", "BEHAVIORAL"]);
+export type InterviewKind = z.infer<typeof InterviewKindSchema>;
 
 /** One dial for how the interviewer behaves. Replaces mode + tone. */
 export const INTERVIEW_STYLES = ["SUPPORTIVE", "NEUTRAL", "TOUGH"] as const;
@@ -156,12 +158,11 @@ export interface RunReport {
 }
 
 /** Everything the interview room needs to render or restore itself. */
-export interface RoomSnapshot {
+export type RoomSnapshot = {
   sessionId: string;
   format: InterviewFormat;
   style: InterviewStyle;
   language: string;
-  problem: PublicProblem;
   started: boolean;
   ended: boolean;
   expectedSeconds: number;
@@ -174,7 +175,7 @@ export interface RoomSnapshot {
   lastRun: RunReport | null;
   liveAvailable: boolean;
   chatAvailable: boolean;
-}
+} & ({ kind?: "CODING"; problem: PublicProblem } | { kind: "BEHAVIORAL"; problem: null; resumeFacts: string[] });
 
 export interface LiveCredential {
   provider: "gemini";
@@ -199,7 +200,7 @@ export function cueText(kind: string, n?: number): string {
   switch (kind) {
     case "START": return "[START] Begin the interview now.";
     case "HINT": return `[HINT ${n ?? 1}] The candidate asked for a hint.`;
-    case "REPEAT": return "[REPEAT] The candidate asked you to restate the problem.";
+    case "REPEAT": return "[REPEAT] Restate the current question.";
     case "DONE": return "[DONE] The candidate says they are finished with this part.";
     case "TIME": return n && n > 0 ? `[TIME] ${n} minutes left. Mention it in one short sentence.` : "[TIME] Time is up. Wrap up now.";
     case "QUIET": return "[QUIET] No speech or edits for a while.";

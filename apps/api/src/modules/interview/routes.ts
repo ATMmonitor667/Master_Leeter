@@ -1,11 +1,11 @@
 import {
-  ChatTurnInputSchema, HINTS_BY_STYLE, InterviewFormatSchema, InterviewMinutesSchema, InterviewStyleSchema,
+  ChatTurnInputSchema, HINTS_BY_STYLE, InterviewFormatSchema, InterviewKindSchema, InterviewMinutesSchema, InterviewStyleSchema,
   LiveEventBatchSchema, MAX_CHAT_TURNS, MAX_REVIEW_TURNS, ReviewInputSchema,
   type LiveEvent, type ReviewTurn, type RoomSnapshot, type RunReport, type SessionEvent,
 } from "@master-leeter/contracts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import type { GeminiClient } from "../../lib/gemini.js";
+import { canTryBackup, GeminiError, type GeminiClient } from "../../lib/gemini.js";
 import { AdmissionError } from "../admission/index.js";
 import { userIdFor } from "../auth/index.js";
 import type { PreparationStore } from "../preparation/store.js";
@@ -14,7 +14,7 @@ import type { EventLog } from "../session/event-log.js";
 import type { SessionLifecycle } from "../session/lifecycle.js";
 import { remainingSeconds, SessionNotFoundError, type InterviewSession, type SessionStore } from "../session/session-store.js";
 import { LiveCredentialError, type LiveMinter } from "./live.js";
-import { MODE_FOR_STYLE, snapshotFor, TONE_FOR_STYLE, type LivePin } from "./pin.js";
+import { BEHAVIORAL_RUBRIC, MODE_FOR_STYLE, snapshotFor, TONE_FOR_STYLE, type LivePin } from "./pin.js";
 import { PastedProblemError, publicProblem, reskin, specFromPaste, type BankEntry } from "./problem.js";
 import { interviewerPrompt } from "./prompt.js";
 import type { Professor } from "./review.js";
@@ -49,6 +49,7 @@ export interface InterviewModuleOptions {
   /** Rewrites the problem at session creation. Absent: the source wording is used. */
   reskinClient?: GeminiClient;
   chatClient?: GeminiClient;
+  chatFallback?: GeminiClient;
   professor?: Professor;
   liveMinter?: LiveMinter | null;
   onCompletionDiscoveryFailure?: (consecutiveFailures: number) => void;
@@ -58,6 +59,7 @@ const RUBRIC = "rubric-coding-v1";
 const MAX_LIVE_MINTS = 40;
 
 const CreateBody = z.object({
+  kind: InterviewKindSchema.default("CODING"),
   format: InterviewFormatSchema.default("VOICE"),
   style: InterviewStyleSchema.default("NEUTRAL"),
   minutes: InterviewMinutesSchema.default(45),
@@ -67,7 +69,8 @@ const CreateBody = z.object({
   topic: z.string().max(40).optional(),
   pastedProblem: z.string().trim().min(40).max(12_000).optional(),
   preparationId: z.string().uuid().optional(),
-}).strict();
+}).strict().refine(input => input.kind !== "BEHAVIORAL" ||
+  !(input.pastedProblem || input.problemRef || input.topic || input.difficulty), "Behavioral interviews have no coding problem");
 
 const RunBody = z.object({ source: z.string().max(100_000), revision: z.number().int().nonnegative() }).strict();
 const LiveBody = z.object({ resumptionHandle: z.string().min(1).max(16_384).optional() }).strict();
@@ -80,6 +83,9 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
   const { store, eventLog } = opts;
   const mints = new Map<string, number>();
   const chatInFlight = new Set<string>();
+  let textLimitedUntil = 0;
+  const onBackup = () => Boolean(opts.chatFallback && Date.now() < textLimitedUntil);
+  const sharedProblemModel = opts.reskinClient && opts.chatClient && opts.reskinClient.model === opts.chatClient.model;
   const finalizing = new Map<string, Promise<InterviewSession>>();
 
   async function append(session: InterviewSession, type: SessionEvent["type"], actor: SessionEvent["actor"],
@@ -104,7 +110,8 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
       if (!before) throw new SessionNotFoundError(id);
       if (before.endedAt) return before;
       let session: InterviewSession;
-      if (opts.lifecycle) session = await opts.lifecycle.endWithReport(id, RUBRIC);
+      const rubric = before.live?.kind === "BEHAVIORAL" ? BEHAVIORAL_RUBRIC : RUBRIC;
+      if (opts.lifecycle) session = await opts.lifecycle.endWithReport(id, rubric);
       else {
         session = await store.end(id);
         await eventLog.append({
@@ -113,7 +120,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
         });
       }
       mints.delete(id);
-      const evaluation = opts.evaluationQueue?.enqueue(id, RUBRIC)
+      const evaluation = opts.evaluationQueue?.enqueue(id, rubric)
         .catch((error: unknown) => app.log.error({ sessionId: id, errorType: error instanceof Error ? error.name : typeof error }, "report enqueue failed"));
       if (evaluation) opts.defer?.(evaluation);
       return session;
@@ -158,12 +165,14 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
       format: pin.format,
       style: pin.style,
       language: session.language,
-      problem: publicProblem(pin.problem),
+      ...(pin.kind === "BEHAVIORAL"
+        ? { kind: pin.kind, problem: null, resumeFacts: pin.resumeFacts ?? [] }
+        : { kind: "CODING" as const, problem: publicProblem(pin.problem) }),
       started: Boolean(session.startedAt) || hasStarted(log),
       ended: Boolean(session.endedAt),
       expectedSeconds: session.expectedSeconds,
       remainingSeconds: remainingSeconds(session, Date.now()),
-      hintsAllowed: HINTS_BY_STYLE[pin.style],
+      hintsAllowed: pin.kind === "BEHAVIORAL" ? 0 : HINTS_BY_STYLE[pin.style],
       hintsUsed: hintsUsed(log),
       transcript: transcriptOf(log),
       code: latestCode(log),
@@ -178,6 +187,8 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
   app.get("/problems", async () => ({
     problems: opts.bank.map((entry) => ({ ref: entry.ref, difficulty: entry.spec.difficulty, topics: entry.spec.topics })),
     pasteAvailable: Boolean(opts.reskinClient),
+    liveAvailable: Boolean(opts.liveMinter),
+    chatAvailable: Boolean(opts.chatClient),
   }));
 
   app.post("/interview-sessions", async (req, reply) => {
@@ -199,43 +210,58 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
             message: "Finish your active interview before starting another." });
         }
 
-        let spec;
-        if (input.pastedProblem) {
-          spec = await specFromPaste(input.pastedProblem, opts.reskinClient);
-        } else if (input.problemRef) {
-          spec = opts.bank.find((entry) => entry.ref === input.problemRef)?.spec;
-          if (!spec) return reply.code(404).send({ error: "UNKNOWN_PROBLEM" });
-        } else {
-          const seen = new Set(await store.scenarioVersionIdsForUser(userId));
-          const matching = opts.bank.filter((entry) =>
-            (!input.difficulty || entry.spec.difficulty === input.difficulty) &&
-            (!input.topic || entry.spec.topics.includes(input.topic)));
-          const pool = matching.length ? matching : opts.bank;
-          const unseen = pool.filter((entry) => !seen.has(`${entry.spec.id}@1`));
-          const candidates = unseen.length ? unseen : pool;
-          spec = candidates[Math.floor(Math.random() * candidates.length)]?.spec;
-          if (!spec) return reply.code(503).send({ error: "PROBLEM_BANK_EMPTY" });
-        }
-
-        let resumeFacts: string[] | undefined;
+        let resumeFacts: string[] = [];
         if (input.preparationId) {
           const preparation = await opts.preparations.get(input.preparationId);
           if (!preparation || preparation.userId !== userId) return reply.code(404).send({ error: "UNKNOWN_PREPARATION" });
           const confirmed = new Set(preparation.confirmedFactIds);
           resumeFacts = (preparation.analysis?.facts ?? []).filter((fact) => confirmed.has(fact.id)).map((fact) => fact.claim);
+          if (!resumeFacts.length) return reply.code(409).send({ error: "RESUME_NOT_CONFIRMED", message: "Review and confirm your resume details first." });
         }
+        const settings = { format: input.format, style: input.style, minutes: input.minutes, ...(resumeFacts.length ? { resumeFacts } : {}) };
+        let pin: LivePin;
+        if (input.kind === "BEHAVIORAL") {
+          pin = { ...settings, kind: "BEHAVIORAL", problem: null };
+        } else {
+          let spec;
+          let problemClient = sharedProblemModel && onBackup() ? opts.chatFallback : opts.reskinClient;
+          if (input.pastedProblem) {
+            try {
+              spec = await specFromPaste(input.pastedProblem, problemClient);
+            } catch (error) {
+              if (!(error instanceof PastedProblemError) || error.code === "UNREADABLE" || error.code === "NOT_CONFIGURED" ||
+                  !opts.chatFallback || problemClient === opts.chatFallback) throw error;
+              if (sharedProblemModel && error.code === "RATE_LIMITED") textLimitedUntil = Date.now() + 60_000;
+              problemClient = opts.chatFallback;
+              spec = await specFromPaste(input.pastedProblem, problemClient);
+            }
+          } else if (input.problemRef) {
+            spec = opts.bank.find((entry) => entry.ref === input.problemRef)?.spec;
+            if (!spec) return reply.code(404).send({ error: "UNKNOWN_PROBLEM" });
+          } else {
+            const seen = new Set(await store.scenarioVersionIdsForUser(userId));
+            const matching = opts.bank.filter((entry) =>
+              (!input.difficulty || entry.spec.difficulty === input.difficulty) &&
+              (!input.topic || entry.spec.topics.includes(input.topic)));
+            const pool = matching.length ? matching : opts.bank;
+            const unseen = pool.filter((entry) => !seen.has(`${entry.spec.id}@1`));
+            const candidates = unseen.length ? unseen : pool;
+            spec = candidates[Math.floor(Math.random() * candidates.length)]?.spec;
+            if (!spec) return reply.code(503).send({ error: "PROBLEM_BANK_EMPTY" });
+          }
 
-        const result = await reskin(spec, opts.reskinClient);
-        if (result.rejected.length) {
-          app.log.warn({ problem: spec.id, attempts: result.attempts, rejected: result.rejected, fallback: result.problem.fallback },
-            result.problem.fallback ? "problem reskin rejected; using the source wording" : "problem reskin needed a retry");
+          const result = await reskin(spec, problemClient);
+          if (sharedProblemModel && problemClient === opts.reskinClient && result.rejected.includes("RATE_LIMITED")) {
+            textLimitedUntil = Date.now() + 60_000;
+          }
+          if (result.rejected.length) {
+            app.log.warn({ problem: spec.id, attempts: result.attempts, rejected: result.rejected, fallback: result.problem.fallback },
+              result.problem.fallback ? "problem reskin rejected; using the source wording" : "problem reskin needed a retry");
+          }
+          pin = { ...settings, kind: "CODING", problem: result.problem };
         }
-        const pin: LivePin = {
-          format: input.format, style: input.style, minutes: input.minutes, problem: result.problem,
-          ...(resumeFacts?.length ? { resumeFacts } : {}),
-        };
         const request = {
-          userId, scenario: snapshotFor(pin), mode: MODE_FOR_STYLE[input.style], language: input.language,
+          userId, scenario: snapshotFor(pin), mode: MODE_FOR_STYLE[input.style], language: pin.kind === "BEHAVIORAL" ? "none" : input.language,
           interviewerTone: TONE_FOR_STYLE[input.style], idempotencyKey, expectedSeconds: input.minutes * 60,
         };
         if (opts.lifecycle) session = await opts.lifecycle.createStarted(request);
@@ -246,15 +272,18 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
             `session-started:${session.id}`);
         }
       }
-      return reply.code(201).send({ sessionId: session.id, format: formatOf(session), expectedSeconds: session.expectedSeconds });
+      return reply.code(201).send({ sessionId: session.id, kind: session.live?.kind ?? "CODING", format: formatOf(session), expectedSeconds: session.expectedSeconds });
     } catch (error) {
       if (error instanceof PastedProblemError) {
-        return reply.code(error.code === "UNREADABLE" ? 422 : 503).send({
-          error: `PASTED_PROBLEM_${error.code}`,
-          message: error.code === "UNREADABLE"
-            ? "That problem could not be turned into an interview. Include the full statement and at least one example."
-            : "Pasted problems need the text model, which is not available right now.",
-        });
+        const errors = {
+          UNREADABLE: [422, "We couldn’t extract a usable problem. Include the statement and an example with its input and expected output."],
+          NOT_CONFIGURED: [503, "The server needs a Gemini text model to import problems. You can still choose a problem from the bank."],
+          RATE_LIMITED: [429, "Gemini reached its usage limit while importing your problem. Try again later or choose a problem from the bank."],
+          TIMEOUT: [504, "Importing your problem took too long. Your text is still here. Please retry."],
+          MODEL_UNAVAILABLE: [503, "Gemini couldn’t import this problem right now. Retry or choose a problem from the bank."],
+        } as const satisfies Record<PastedProblemError["code"], readonly [number, string]>;
+        const [status, message] = errors[error.code];
+        return reply.code(status).send({ error: `PASTED_PROBLEM_${error.code}`, message });
       }
       if (error instanceof AdmissionError) {
         const status = error.code === "ACTIVE_SESSION_EXISTS" ? 409 : error.code === "ADMISSION_PAUSED" ? 503 : 429;
@@ -286,6 +315,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
       sessions: page.map((session) => ({
         sessionId: session.id,
         format: formatOf(session),
+        kind: session.live?.kind ?? "CODING",
         style: session.live?.style ?? null,
         mode: session.mode,
         state: session.state,
@@ -328,10 +358,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     mints.set(id, used + 1);
     try {
       const pin = session.live;
-      const prompt = interviewerPrompt({
-        problem: pin.problem, style: pin.style, format: "VOICE", minutes: pin.minutes,
-        ...(pin.resumeFacts ? { resumeFacts: pin.resumeFacts } : {}),
-      });
+      const prompt = interviewerPrompt(pin);
       // The prompt is locked inside the token. It is never part of this response.
       const credential = await opts.liveMinter.mint(prompt, body.data.resumptionHandle);
       return reply.header("Cache-Control", "no-store").send(credential);
@@ -375,6 +402,9 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     if (!session || !session.live) return reply.code(404).send({ error: "UNKNOWN_SESSION" });
     if (session.endedAt) return reply.code(409).send({ error: "SESSION_ENDED" });
     try {
+      if (session.live.kind === "BEHAVIORAL" && body.data.events.some(e => e.type === "CODE" || (e.type === "CUE" && ["HINT", "RUN"].includes(e.kind)))) {
+        return reply.code(409).send({ error: "NOT_A_CODING_SESSION" });
+      }
       for (const event of body.data.events) session = await appendLive(session, event);
     } catch (error) {
       if (error instanceof Error && error.message === "SESSION_ENDED") return reply.code(409).send({ error: "SESSION_ENDED" });
@@ -393,6 +423,9 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     if (!opts.chatClient) return reply.code(503).send({ error: "CHAT_UNAVAILABLE" });
     const input = body.data;
     const pin = session.live;
+    if (pin.kind === "BEHAVIORAL" && (input.code || input.cue === "HINT" || input.cue === "RUN")) {
+      return reply.code(409).send({ error: "NOT_A_CODING_SESSION" });
+    }
 
     let events = await eventLog.read(id);
     const mine = (event: SessionEvent) => event.payload["requestId"] === input.requestId;
@@ -426,27 +459,34 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
       events = await eventLog.read(id);
 
       let replyText = "";
-      const system = interviewerPrompt({ problem: pin.problem, style: pin.style, format: "CHAT", minutes: pin.minutes,
-        ...(pin.resumeFacts ? { resumeFacts: pin.resumeFacts } : {}) });
-      // A provider hiccup before the first word is retried once; after that the
-      // candidate has already seen part of a reply, so it is surfaced instead.
+      const system = interviewerPrompt(pin);
+      // Never splice a second model's reply onto an already visible answer.
+      const turns = conversationOf(events);
+      let client = opts.chatFallback && onBackup() ? opts.chatFallback : opts.chatClient;
       for (let attempt = 1; ; attempt++) {
         try {
-          for await (const piece of opts.chatClient.streamText({
-            system, turns: conversationOf(events), temperature: 0.6, maxOutputTokens: 700, thinkingBudget: 0,
+          for await (const piece of client.streamText({
+            system, turns, temperature: 0.6, maxOutputTokens: 700, thinkingBudget: 0,
           })) {
             replyText += piece;
             stream.send({ delta: piece });
           }
+          if (!replyText.trim()) throw new Error("EMPTY_REPLY");
           break;
         } catch (error) {
           if (attempt >= 2 || replyText) throw error;
+          const limited = error instanceof GeminiError && error.kind === "RATE_LIMITED";
+          if (client === opts.chatClient && opts.chatFallback && canTryBackup(error)) {
+            if (limited) textLimitedUntil = Date.now() + 60_000;
+            client = opts.chatFallback;
+            continue;
+          }
+          if (limited) throw error;
           req.log.warn({ sessionId: id, kind: (error as { kind?: string }).kind }, "chat reply failed before its first word; retrying once");
           await new Promise((resolve) => setTimeout(resolve, 700));
         }
       }
       replyText = replyText.trim();
-      if (!replyText) throw new Error("EMPTY_REPLY");
       await append(session, "TRANSCRIPT_TURN", "INTERVIEWER",
         { speaker: "INTERVIEWER", text: replyText, medium: "CHAT", requestId: input.requestId }, `chat:${input.requestId}:i`);
       stream.send({ done: true, room: await snapshot((await store.get(id)) ?? session) });
@@ -457,7 +497,8 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
           kind: (error as { kind?: string }).kind, status: (error as { status?: number }).status }, "chat turn failed");
       }
       // The candidate's message is already saved; retrying the same requestId regenerates only the reply.
-      stream.send({ error: ended ? "SESSION_ENDED" : "CHAT_PROVIDER_FAILED" });
+      const limited = error instanceof GeminiError && error.kind === "RATE_LIMITED";
+      stream.send({ error: ended ? "SESSION_ENDED" : limited ? "CHAT_RATE_LIMITED" : "CHAT_PROVIDER_FAILED" });
     } finally {
       chatInFlight.delete(id);
       stream.end();
@@ -471,6 +512,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     const session = await store.get(id);
     if (!session || !session.live) return reply.code(404).send({ error: "UNKNOWN_SESSION" });
     if (session.endedAt) return reply.code(409).send({ error: "SESSION_ENDED" });
+    if (session.live.kind === "BEHAVIORAL") return reply.code(409).send({ error: "NOT_A_CODING_SESSION" });
     if (!opts.runner.available) {
       return reply.code(503).send({ error: "RUNNER_UNAVAILABLE", message: "Running code is not configured. Keep going; the interviewer can still read your code." });
     }
@@ -511,7 +553,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     const events = await eventLog.read(session.id);
     return reply.header("Cache-Control", "no-store").send({
       turns: reviewStore.get(session.id), transcript: transcriptOf(events),
-      available: Boolean(opts.professor && session.endedAt && session.live),
+      available: Boolean(opts.professor && session.endedAt && session.live?.problem),
     });
   });
 
@@ -523,7 +565,7 @@ export async function registerInterviewModule(app: FastifyInstance, opts: Interv
     const session = await store.get(id);
     if (!session || !session.live) return reply.code(404).send({ error: "UNKNOWN_SESSION" });
     if (!session.endedAt) return reply.code(409).send({ error: "REVIEW_NOT_AVAILABLE" });
-    if (!opts.professor) return reply.code(503).send({ error: "REVIEW_UNAVAILABLE" });
+    if (!opts.professor || !session.live.problem) return reply.code(503).send({ error: "REVIEW_UNAVAILABLE" });
     const events = await eventLog.read(id);
     const turns = reviewStore.get(id);
     const prior = turns.find((turn) => turn.requestId === body.data.requestId);

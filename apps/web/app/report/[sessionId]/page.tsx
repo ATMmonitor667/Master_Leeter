@@ -140,6 +140,30 @@ export default function ReportPage({
   }
 
   const { report } = state;
+  if (report.rubricId === "rubric-behavioral-v1") {
+    return (
+      <Shell>
+        <header className={styles.head}>
+          <h1>Behavioral interview debrief</h1>
+          <a className="text-link" href="/start?mode=behavioral">Practice again <Icon name="arrow" /></a>
+        </header>
+        <Panel title="Your answers">
+          {report.transcriptGrade
+            ? <GradeCard title="Behavioral feedback" grade={report.transcriptGrade} />
+            : <p>There wasn’t enough material for personalized feedback.</p>}
+        </Panel>
+        <Panel title="Practice next">
+          <p>{report.drills.communication}</p>
+          <ul className={styles.plain}>
+            <li>Did you explain what you owned and which decisions you made?</li>
+            <li>What evidence shows the impact of your work?</li>
+            <li>What would you change if you faced the same situation again?</li>
+          </ul>
+        </Panel>
+        <ReviewPanel sessionId={sessionId} />
+      </Shell>
+    );
+  }
   const startedAt =
     report.dimensions
       .flatMap((d) => d.evidence)
@@ -369,7 +393,7 @@ function GradeCard({
         </span>
       </header>
       <span className={styles.estimate}>
-        Model estimate, not an executed test ·{" "}
+        Model estimate ·{" "}
         {grade.status === "SCORED"
           ? `confidence ${Math.round(grade.confidence * 100)}%`
           : "insufficient evidence"}

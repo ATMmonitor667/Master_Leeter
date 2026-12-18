@@ -1,14 +1,14 @@
 @layer components {
-  /* The professor review is its own area, set off by an accent rule. */
+  /* The professor review is its own panel. */
   .review {
     display: grid;
     gap: 16px;
-    margin-top: 16px;
-    padding: 24px 0 8px 24px;
-    border-top: 1px solid var(--line);
-    border-left: 2px solid var(--accent);
+    margin-top: 8px;
+    padding: 20px;
+    border-radius: var(--radius-panel);
+    background: var(--panel);
   }
-  .review h2, .transcriptPanel h2 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; }
+  .review h2, .transcriptPanel h2 { margin: 0; font-size: 1rem; font-weight: 600; letter-spacing: -0.01em; }
   .help { margin: 0; color: var(--muted); font-size: 0.875rem; max-width: 66ch; }
   .thread { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
   .turn { display: grid; gap: 8px; padding: 16px 0; border-top: 1px solid var(--line); }
@@ -19,29 +19,27 @@
   .ask { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; max-width: 72ch; }
   .ask label { grid-column: 1 / -1; font-size: 0.875rem; font-weight: 500; }
   .ask input {
-    min-height: 44px;
-    padding: 8px 12px;
+    min-height: 36px;
+    padding: 6px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
-    background: var(--bg-soft);
+    background: var(--panel-raised);
     color: var(--text);
-    font: inherit;
   }
-  .ask input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .ask button { min-height: 44px; }
 
-  .transcriptPanel { margin-top: 32px; border-block: 1px solid var(--line); }
-  .transcriptPanel summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; min-height: 56px; padding: 14px 0; list-style: none; }
+  .transcriptPanel { margin-top: 8px; border-radius: var(--radius-panel); background: var(--panel); overflow: clip; }
+  .transcriptPanel summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; min-height: 40px; padding: 10px 20px; background: var(--panel-raised); list-style: none; }
+  .transcriptPanel summary:focus-visible { --ring-out: 0px; }
   .transcriptPanel summary::-webkit-details-marker { display: none; }
   .transcriptPanel summary small { color: var(--muted); font-size: 0.875rem; }
   .transcriptPanel summary::after { content: "Show"; margin-left: auto; color: var(--accent); font-size: 0.875rem; font-weight: 500; }
   .transcriptPanel[open] summary::after { content: "Hide"; }
-  .transcript { display: grid; gap: 14px; margin: 0; padding: 0 0 20px; list-style: none; }
+  .transcript { display: grid; gap: 14px; margin: 0; padding: 16px 20px 20px; list-style: none; }
   .transcript li { display: grid; gap: 2px; }
   .transcript small { color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
   .transcript li[data-speaker="INTERVIEWER"] small { color: var(--signal); }
 
   @media (max-width: 700px) {
-    .review { padding-left: 16px; }
+    .review { padding: 16px; }
   }
 }

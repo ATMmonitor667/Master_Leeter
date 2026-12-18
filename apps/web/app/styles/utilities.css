@@ -19,7 +19,7 @@
     padding: 12px 16px;
     background: var(--panel);
     border: 1px solid var(--focus);
-    border-radius: 8px;
+    border-radius: var(--radius-control);
   }
   .skip-link:focus {
     transform: none;
@@ -32,10 +32,10 @@
     gap: 8px;
     align-items: center;
     justify-content: center;
-    min-height: 40px;
+    min-height: 36px;
     border-radius: var(--radius-control);
-    padding: 8px 16px;
-    border: 1px solid var(--border);
+    padding: 6px 14px;
+    border: 1px solid var(--line);
     font-weight: 500;
     font-size: 14px;
     text-decoration: none;
@@ -48,10 +48,11 @@
   }
   .primary-button:hover:not(:disabled) {
     background: var(--accent-strong);
+    border-color: var(--accent-strong);
     text-decoration: none;
   }
   .secondary-button {
-    background: var(--panel);
+    background: var(--panel-raised);
   }
   .ghost-button {
     background: var(--transparent);
@@ -59,14 +60,18 @@
   }
   .secondary-button:hover,
   .ghost-button:hover {
-    background: var(--panel-raised);
+    background: var(--panel-hover);
     text-decoration: none;
   }
   .danger-button,
   .destructive-button {
     color: var(--err);
-    background: var(--panel);
-    border-color: var(--err);
+    background: var(--transparent);
+    border-color: var(--transparent);
+  }
+  .danger-button:hover:not(:disabled),
+  .destructive-button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--err) 12%, transparent);
   }
   .brand {
     display: inline-flex;
@@ -79,8 +84,8 @@
   .brand-mark {
     display: inline-grid;
     place-items: center;
-    width: 28px;
-    height: 28px;
+    width: 24px;
+    height: 24px;
     border: 1px solid var(--accent);
     color: var(--accent);
     border-radius: 6px;
@@ -90,15 +95,12 @@
     color: var(--accent);
     font-size: 13px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .error-banner {
-    padding: 16px;
-    border: 1px solid var(--err);
-    border-radius: 8px;
+    padding: 12px 16px;
+    border-radius: var(--radius-panel);
     color: var(--err);
-    background: var(--panel);
+    background: color-mix(in srgb, var(--err) 10%, var(--panel));
   }
   .pill,
   .badge {
@@ -106,8 +108,8 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    padding: 4px 10px;
-    border: 1px solid var(--border);
+    padding: 2px 10px;
+    background: var(--panel-raised);
     border-radius: 999px;
   }
   .status-dot {

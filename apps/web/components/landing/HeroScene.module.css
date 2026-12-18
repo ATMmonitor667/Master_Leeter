@@ -1,0 +1,94 @@
+@layer components {
+  /* Layers get darker toward the viewer at night and deeper toward the viewer by
+     day, so each value is a light-dark() pair built from the theme tokens. */
+  .scene {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 600 / 540;
+    border-radius: 16px;
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+    background: var(--bg-soft);
+
+    --sky-top: light-dark(color-mix(in srgb, var(--accent) 6%, var(--bg)), color-mix(in srgb, var(--accent) 6%, var(--bg-soft)));
+    --sky-low: light-dark(color-mix(in srgb, var(--accent) 22%, var(--bg)), color-mix(in srgb, var(--accent) 30%, var(--bg)));
+    --far: light-dark(color-mix(in srgb, var(--accent) 28%, var(--bg)), color-mix(in srgb, var(--accent) 30%, var(--bg)));
+    --far-lit: light-dark(color-mix(in srgb, var(--accent) 18%, var(--bg)), color-mix(in srgb, var(--accent) 40%, var(--bg)));
+    --mid: light-dark(color-mix(in srgb, var(--accent) 44%, var(--bg)), color-mix(in srgb, var(--accent) 20%, var(--bg)));
+    --mid-lit: light-dark(color-mix(in srgb, var(--accent) 32%, var(--bg)), color-mix(in srgb, var(--accent) 27%, var(--bg)));
+    --hill: light-dark(color-mix(in srgb, var(--accent) 62%, var(--bg)), color-mix(in srgb, var(--accent) 13%, var(--bg)));
+    --hill-lit: light-dark(color-mix(in srgb, var(--accent) 50%, var(--bg)), color-mix(in srgb, var(--accent) 19%, var(--bg)));
+    --pine-back: light-dark(color-mix(in srgb, var(--accent) 52%, var(--bg)), color-mix(in srgb, var(--accent) 15%, var(--bg)));
+    --pine-front: light-dark(color-mix(in srgb, var(--accent) 72%, var(--bg)), color-mix(in srgb, var(--accent) 9%, var(--bg)));
+    --ground: light-dark(color-mix(in srgb, var(--accent) 64%, var(--bg)), color-mix(in srgb, var(--accent) 11%, var(--bg)));
+    --moon: light-dark(color-mix(in srgb, orange 38%, white), color-mix(in srgb, var(--warn) 55%, var(--text)));
+    --lamp: light-dark(color-mix(in srgb, orange 65%, white), var(--warn));
+    --path: light-dark(color-mix(in srgb, var(--accent) 14%, white), color-mix(in srgb, var(--accent) 52%, var(--bg)));
+    --star: light-dark(var(--accent), var(--text));
+  }
+  .scene[data-compact] {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    aspect-ratio: auto;
+    border-radius: 0;
+    outline: none;
+    mask-image: linear-gradient(90deg, transparent 0%, black 45%);
+  }
+
+  .sky { fill: url(#heroSky); }
+  .skyTop { stop-color: var(--sky-top); }
+  .skyLow { stop-color: var(--sky-low); }
+
+  .stars circle { fill: var(--star); opacity: 0.7; animation: twinkle 4.2s ease-in-out infinite; }
+  .sparkles path { fill: var(--star); opacity: 0.85; animation: twinkle 5.5s ease-in-out infinite; }
+
+  .moonGlow { fill: url(#heroMoonGlow); }
+  .glowCore { stop-color: var(--moon); stop-opacity: 0.32; }
+  .glowEdge { stop-color: var(--moon); stop-opacity: 0; }
+  .moonRing { fill: none; stroke: var(--moon); stroke-width: 1.5; opacity: 0.35; }
+  .moon { fill: var(--moon); }
+  .moonShade { fill: var(--warn); opacity: 0.14; }
+
+  .clouds rect { fill: var(--moon); opacity: 0.3; }
+  .clouds { animation: drift 16s ease-in-out infinite alternate; }
+
+  .birds path { fill: none; stroke: var(--pine-back); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  .far { fill: var(--far); }
+  .farLit { fill: var(--far-lit); }
+  .mid { fill: var(--mid); }
+  .midLit { fill: var(--mid-lit); }
+  .hill { fill: var(--hill); }
+  .hillLit { fill: var(--hill-lit); }
+
+  .lamp { fill: url(#heroWindowGlow); animation: glow 5s ease-in-out infinite; }
+  .lampCore { stop-color: var(--lamp); stop-opacity: 0.4; }
+  .lampEdge { stop-color: var(--lamp); stop-opacity: 0; }
+
+  .path { fill: none; stroke: var(--path); stroke-width: 9; stroke-linecap: round; }
+  .pathEdge { fill: none; stroke: var(--lamp); stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 1 12; opacity: 0.55; }
+
+  .walls { fill: light-dark(var(--panel), color-mix(in srgb, var(--accent) 22%, var(--panel))); }
+  .roof { fill: light-dark(color-mix(in srgb, var(--accent) 55%, var(--text)), color-mix(in srgb, var(--accent) 8%, var(--bg-soft))); }
+  .chimney { fill: light-dark(color-mix(in srgb, var(--accent) 55%, var(--text)), color-mix(in srgb, var(--accent) 8%, var(--bg-soft))); }
+  .window { fill: var(--lamp); }
+  .mullion { fill: none; stroke: light-dark(var(--panel), color-mix(in srgb, var(--accent) 22%, var(--panel))); stroke-width: 1.4; }
+  .door { fill: light-dark(color-mix(in srgb, var(--accent) 40%, var(--text)), color-mix(in srgb, var(--accent) 10%, var(--bg-soft))); }
+
+  .pinesBack path { fill: var(--pine-back); }
+  .pinesFront path { fill: var(--pine-front); }
+  .ground { fill: var(--ground); }
+
+  @keyframes twinkle { 50% { opacity: 0.2; } }
+  @keyframes drift { to { translate: 22px 0; } }
+  @keyframes glow { 50% { opacity: 0.7; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stars circle, .sparkles path, .clouds, .lamp { animation: none; }
+  }
+  @media (forced-colors: active) {
+    .scene { display: none; }
+  }
+}
