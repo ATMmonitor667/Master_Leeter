@@ -10,6 +10,7 @@ const MESSAGES: Record<string, string> = {
   CHAT_BUSY: "A reply is already on its way. Wait a moment, then retry.",
   CHAT_PROVIDER_FAILED: "The interviewer couldn't respond. Your message is saved; retry to get the reply.",
   CHAT_UNAVAILABLE: "The chat interviewer is not configured on the server.",
+  CHAT_RATE_LIMITED: "Gemini has reached its chat limit. Try again later.",
   CHAT_TURN_LIMIT: "This conversation reached its length limit. Finish the interview to save it.",
   LIVE_UNAVAILABLE: "Voice is not configured on the server.",
   LIVE_RATE_LIMITED: "The voice provider is rate limiting. Retry in a minute.",

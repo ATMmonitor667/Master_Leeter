@@ -122,6 +122,10 @@ export async function registerPreparationModule(app: FastifyInstance, opts: Prep
     if (!id || !body.success) return reply.code(400).send({ error: "INVALID_FACT_REVIEW" });
     const record = await owned(id, userIdFor(req));
     if (!record) return reply.code(404).send({ error: "UNKNOWN_PREPARATION" });
+    if (record.status === "CONFIRMED" && record.confirmedFactIds.length === body.data.confirmedFactIds.length &&
+        record.confirmedFactIds.every(factId => body.data.confirmedFactIds.includes(factId))) {
+      return reply.header("Cache-Control", "no-store").send(publicPreparation(record));
+    }
     if (record.status !== "REVIEW" || !record.analysis) return reply.code(409).send({ error: "PREPARATION_NOT_REVIEWABLE" });
     const known = new Set(record.analysis.facts.map((fact) => fact.id));
     const unique = [...new Set(body.data.confirmedFactIds)];

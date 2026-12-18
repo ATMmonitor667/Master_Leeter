@@ -4,9 +4,9 @@
   .nav {
     display: flex;
     align-items: stretch;
-    gap: 32px;
-    height: 64px;
-    margin-bottom: 32px;
+    gap: 24px;
+    height: 48px;
+    margin-bottom: 24px;
     position: sticky;
     top: 0;
     z-index: 20;
@@ -15,7 +15,7 @@
     display: flex;
     align-items: center;
   }
-  /* Solid by default. Where scroll timelines exist it fades in over the first 64px. */
+  /* Solid by default. Where scroll timelines exist it fades in over the first 48px. */
   .nav::before {
     content: "";
     position: absolute;
@@ -26,16 +26,19 @@
     background: var(--bg);
   }
   @supports (animation-timeline: scroll()) {
+    /* At rest, and on pages too short to scroll, the app base shows through. */
     .nav::before {
+      border-bottom-color: var(--transparent);
+      background: var(--transparent);
       animation: navSettle linear both;
       animation-timeline: scroll(root);
-      animation-range: 0 64px;
+      animation-range: 0 48px;
     }
   }
   @keyframes navSettle {
-    from {
-      border-bottom-color: var(--transparent);
-      background: var(--transparent);
+    to {
+      border-bottom-color: var(--line);
+      background: var(--bg);
     }
   }
   .nav :global(.brand):hover {
@@ -43,7 +46,7 @@
   }
   .links {
     gap: 4px;
-    font-size: 14px;
+    font-size: 13px;
     flex: 1;
     min-width: 0;
   }
@@ -70,20 +73,19 @@
     position: absolute;
     inset: auto 12px 0;
     height: 2px;
-    border-radius: 2px 2px 0 0;
-    background: var(--accent);
-    scale: 0 1;
-    transition: scale 180ms var(--ease-out);
+    background: var(--beam);
+    opacity: 0;
+    transition: opacity 140ms var(--ease-out);
   }
   .links > a[aria-current="page"] {
     color: var(--text);
   }
   .links > a[aria-current="page"]::after {
-    scale: 1 1;
+    opacity: 1;
   }
   .links > a:focus-visible,
   .more > summary:focus-visible {
-    outline-offset: -4px;
+    --ring-out: 0px;
   }
   .tools {
     gap: 12px;
@@ -114,7 +116,6 @@
     border-right: 1.5px solid currentColor;
     border-bottom: 1.5px solid currentColor;
     rotate: 45deg;
-    transition: rotate 180ms var(--ease-out);
   }
   .more[open] > summary {
     color: var(--text);
@@ -132,16 +133,15 @@
     gap: 2px;
     min-width: 200px;
     padding: 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--panel-raised);
     box-shadow: var(--shadow);
-    animation: menuIn 200ms var(--ease-out);
+    animation: menuIn 140ms var(--ease-out);
   }
   @keyframes menuIn {
     from {
       opacity: 0;
-      translate: 0 -4px;
     }
   }
   .menu a {
@@ -153,7 +153,7 @@
     color: var(--text);
   }
   .menu a:hover {
-    background: var(--panel-raised);
+    background: var(--panel-hover);
     text-decoration: none;
   }
   .menu a[aria-current="page"] {
@@ -172,26 +172,25 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    background: var(--panel);
-    padding: 8px 12px;
-    min-height: 40px;
-    font-size: 14px;
+    background: var(--panel-raised);
+    padding: 4px 10px;
+    min-height: 32px;
+    font-size: 13px;
     transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out);
   }
   .theme:hover {
-    border-color: var(--accent);
-    background: var(--panel-raised);
+    background: var(--panel-hover);
   }
   .footer {
     display: grid;
     grid-template-columns: 2fr 1fr 1fr;
     gap: 32px;
-    padding: 40px 0;
-    margin-top: 72px;
+    padding: 32px 0;
+    margin-top: 56px;
     border-top: 1px solid var(--line);
-    font-size: 14px;
+    font-size: 13px;
     color: var(--muted);
   }
   .footer a {
@@ -210,7 +209,6 @@
   }
   .offline {
     padding: 8px 24px;
-    border-bottom: 1px solid var(--warn);
     color: var(--warn);
     background: var(--panel);
     font-size: 14px;
@@ -232,8 +230,8 @@
   }
   @media (max-width: 700px) {
     .nav {
-      height: 56px;
-      margin-bottom: 24px;
+      height: 48px;
+      margin-bottom: 16px;
       gap: 8px;
     }
     .nav :global(.brand > span) {

@@ -30,6 +30,11 @@ export class GeminiError extends Error {
   }
 }
 
+export function canTryBackup(error: unknown): boolean {
+  return error instanceof GeminiError &&
+    (error.kind === "RATE_LIMITED" || error.kind === "TIMEOUT" || (error.status ?? 0) >= 500);
+}
+
 /**
  * Subset of the JSON-Schema dialect Gemini accepts for `responseSchema`.
  *
@@ -112,6 +117,12 @@ export class GeminiClient {
     return Boolean(this.opts.apiKey) && Boolean(this.opts.model);
   }
 
+  private thinkingConfig(budget: number | undefined) {
+    // Flash Lite rejects the numeric thinking budget used by Flash.
+    if (budget === undefined || this.model === "gemini-3.5-flash-lite") return {};
+    return { thinkingConfig: { thinkingBudget: budget } };
+  }
+
   /**
    * One structured-output call. Returns parsed JSON or throws `GeminiError`.
    *
@@ -137,9 +148,7 @@ export class GeminiClient {
         responseMimeType: "application/json",
         responseSchema: req.schema,
         ...(req.maxOutputTokens ? { maxOutputTokens: req.maxOutputTokens } : {}),
-        ...(req.thinkingBudget !== undefined
-          ? { thinkingConfig: { thinkingBudget: req.thinkingBudget } }
-          : {}),
+        ...this.thinkingConfig(req.thinkingBudget),
       },
     };
 
@@ -227,7 +236,7 @@ export class GeminiClient {
           generationConfig: {
             temperature: req.temperature ?? 0.7,
             ...(req.maxOutputTokens ? { maxOutputTokens: req.maxOutputTokens } : {}),
-            ...(req.thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget: req.thinkingBudget } } : {}),
+            ...this.thinkingConfig(req.thinkingBudget),
           },
         }),
         signal: AbortSignal.timeout(this.timeoutMs),

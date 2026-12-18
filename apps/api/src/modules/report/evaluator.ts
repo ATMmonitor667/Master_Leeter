@@ -1,5 +1,6 @@
 import type { SessionEvent } from "@master-leeter/contracts";
 import type { LoadedScenario } from "../scenario/loader.js";
+import { BEHAVIORAL_RUBRIC } from "../interview/pin.js";
 import { type EvidenceMoment, type SessionFacts, extractFacts, momentsFor } from "./evidence.js";
 import { type Rubric, type RubricDimension, rubricById, weightSum } from "./rubric.js";
 
@@ -103,7 +104,16 @@ const clamp = (n: number) => Math.max(MIN_SCORE, Math.min(MAX_SCORE, n));
 export class BaselineEvaluator implements Evaluator {
   constructor(private readonly now: () => string = () => new Date().toISOString()) {}
 
-  async evaluate(events: SessionEvent[], rubricId: string): Promise<SessionReport> {
+  async evaluate(events: SessionEvent[], rubricId: string, context: EvaluationContext = {}): Promise<SessionReport> {
+    if (rubricId === BEHAVIORAL_RUBRIC || context.scenario?.live?.kind === "BEHAVIORAL") {
+      const first = events[0]!;
+      return {
+        sessionId: first.sessionId, scenarioVersionId: first.scenarioVersionId,
+        rubricId: BEHAVIORAL_RUBRIC, rubricVersion: 1, generatedAt: this.now(),
+        dimensions: [], overall: 0, hintsUsed: [], probesAsked: [], missedOpportunities: [],
+        drills: { communication: "Retell one example in two minutes. Explain your decision, what changed and what you learned.", algorithmic: "", testing: "" },
+      };
+    }
     const rubric = rubricById(rubricId);
     const facts = extractFacts(events);
 

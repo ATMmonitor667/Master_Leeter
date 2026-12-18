@@ -5,10 +5,7 @@ out/
 coverage/
 playwright-report/
 test-results/
-.lighthouseci/
-lighthouse-report/
 *.tsbuildinfo
-apps/api/vercel-content/
 
 # Secrets — never commit. Only .env.example (placeholders) is tracked.
 #

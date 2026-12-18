@@ -2,10 +2,13 @@
   :root {
     color-scheme: light dark;
     --sans: var(--font-inter), system-ui, sans-serif;
-    --mono: var(--font-mono), Consolas, monospace;
+    --mono: var(--font-mono), ui-monospace, Consolas, monospace;
     --fast: 140ms;
     --base: 220ms;
     --ease: cubic-bezier(0.2, 0, 0, 1);
+    /* The one gradient in the interface: active tabs and the focus ring. */
+    --beam: linear-gradient(90deg, var(--accent), var(--blue));
+    --ring: linear-gradient(135deg, var(--accent), var(--blue));
   }
   :root[data-theme="light"] {
     color-scheme: light;
@@ -13,14 +16,22 @@
   :root[data-theme="dark"] {
     color-scheme: dark;
   }
+  /* A faint starfield and nebula on the app base only. Panels are opaque, so it
+     shows in the header and the gutters. Transparent in the light theme. */
   html {
-    background: var(--bg);
+    background:
+      radial-gradient(circle at 37px 61px, var(--star) 1px, transparent 1.5px) 0 0 / 211px 197px fixed,
+      radial-gradient(circle at 149px 23px, var(--star) 1px, transparent 1.5px) 0 0 / 293px 241px fixed,
+      radial-gradient(circle at 83px 139px, var(--star) 1px, transparent 1.5px) 0 0 / 167px 313px fixed,
+      radial-gradient(ellipse 60vw 50vh at 12% 0%, var(--nebula-violet), transparent) fixed,
+      radial-gradient(ellipse 50vw 45vh at 92% 100%, var(--nebula-cyan), transparent) fixed,
+      var(--bg);
     scroll-behavior: smooth;
+    scrollbar-color: var(--border-strong) transparent;
   }
   body {
-    background: var(--bg);
     color: var(--text);
-    font: 400 16px/1.6 var(--sans);
+    font: 400 14px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
   }
   main {
@@ -60,13 +71,13 @@
     letter-spacing: -0.025em;
   }
   h1 {
-    font-size: clamp(28px, 3.2vw, 40px);
+    font-size: clamp(24px, 2.4vw, 30px);
   }
   h2 {
-    font-size: 24px;
+    font-size: 20px;
   }
   h3 {
-    font-size: 19px;
+    font-size: 16px;
   }
   p {
     text-wrap: pretty;
@@ -77,12 +88,38 @@
   input,
   textarea,
   select {
-    background: var(--bg-soft);
+    background: var(--panel-raised);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 12px;
-    font-size: 16px;
+    border-radius: var(--radius-control);
+    padding: 8px 12px;
+    font-size: 14px;
     min-width: 0;
+  }
+  /* A select names itself through its value, so it keeps the subtle border. */
+  select {
+    appearance: none;
+    padding-right: 32px;
+    border-color: var(--line);
+    background:
+      linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 15px center / 5px 5px no-repeat,
+      linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 10px center / 5px 5px no-repeat,
+      var(--panel-raised);
+    cursor: pointer;
+  }
+  select:hover {
+    background-color: var(--panel-hover);
+  }
+  ::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+  /* iOS zooms the page when a focused field is under 16px. */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
   }
   input[type="checkbox"],
   input[type="radio"] {
@@ -110,7 +147,7 @@
   }
   @media (prefers-contrast: more) {
     :root {
-      --border: var(--border-strong);
+      --line: var(--border);
     }
   }
   @media (forced-colors: active) {
@@ -124,6 +161,9 @@
     dialog,
     fieldset {
       border: 1px solid CanvasText;
+    }
+    select {
+      appearance: auto;
     }
     :focus-visible {
       outline-color: Highlight !important;

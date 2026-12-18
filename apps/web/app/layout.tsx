@@ -27,9 +27,9 @@ export const metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
   ),
-  title: "Master Leeter — Voice-first interview practice",
+  title: "Master Leeter — Voice and chat interviews",
   description:
-    "Practice a realistic 45-minute technical interview with a voice-first AI interviewer and evidence-grounded feedback.",
+    "Practice a coding interview by live voice or text chat and get feedback on your approach and code.",
   openGraph: {
     title: "Master Leeter",
     description: "Practice the room, not the puzzle.",

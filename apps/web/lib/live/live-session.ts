@@ -16,7 +16,7 @@ import type { LiveProvider } from "./provider";
  * It makes no decision about whether the interviewer speaks.
  */
 
-export type LiveStatus = "idle" | "connecting" | "ready" | "listening" | "thinking" | "speaking" | "reconnecting" | "failed";
+export type LiveStatus = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "reconnecting" | "failed";
 
 export interface TranscriptLine { id: string; speaker: Speaker; text: string }
 
@@ -70,7 +70,7 @@ export class LiveSession {
   private userTimer: ReturnType<typeof setTimeout> | null = null;
   private thinkTimer: ReturnType<typeof setTimeout> | null = null;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
-  private lastCue: { kind: CueKind; n?: number } | null = null;
+  private pendingReply: string | null = null;
 
   private code: { revision: number; text: string } | null = null;
   private sentRevision = -1;
@@ -78,7 +78,7 @@ export class LiveSession {
   private codeTimer: ReturnType<typeof setTimeout> | null = null;
 
   private outbox: LiveEvent[] = [];
-  private uploading = false;
+  private uploading: Promise<void> | null = null;
   private readonly ticker: ReturnType<typeof setInterval>;
   private lastActivityAt = Date.now();
   private quietCues = 0;
@@ -90,7 +90,7 @@ export class LiveSession {
       caption: null, error: null, stalled: false, latency: this.latency.stats(), savedRevision: -1,
     };
     this.audio = new AudioIO({
-      frame: (base64) => this.provider?.sendAudio(base64),
+      frame: (base64) => { if (this.state.started && !this.state.muted) this.provider?.sendAudio(base64); },
       playing: (active) => {
         if (active) this.lastActivityAt = Date.now();
         this.refreshStatus();
@@ -118,7 +118,7 @@ export class LiveSession {
 
   /** Open the microphone and the provider connection. Call from a click (R4). */
   async connect(deviceId?: string): Promise<void> {
-    if (this.disposed || this.state.status === "connecting") return;
+    if (this.disposed || !["idle", "failed"].includes(this.state.status)) return;
     this.deviceId = deviceId;
     this.set({ status: "connecting", error: null });
     try {
@@ -128,11 +128,25 @@ export class LiveSession {
       const name = (error as Error)?.name;
       return this.fail(name === "NotAllowedError" ? "Microphone access was blocked. Allow it in the browser's site settings, then retry."
         : name === "NotFoundError" ? "No microphone was found. Plug one in, then retry."
-          : "The microphone could not be opened. Retry, or type instead.");
+          : "The microphone could not be opened. Check your input device or start a chat interview.");
     }
+    if (this.disposed) return;
     try {
       await this.openProvider();
-      this.set({ status: this.state.started ? "listening" : "ready" });
+      if (this.disposed || !this.provider) return;
+      this.set({ status: "listening" });
+      if (!this.state.started) {
+        this.set({ started: true });
+        this.cue("START");
+        void this.flush();
+      } else {
+        // A page reload has no provider resumption handle. Restore the last
+        // exchanges and invite an audible reply without starting a new clock.
+        const recent = this.state.lines.slice(-8).map((line) => `${line.speaker}: ${line.text}`).join("\n").slice(-4000);
+        this.requestReply(recent
+          ? `[RESUME] Continue this interview out loud from the last exchange. Answer any pending question. Recent transcript for context only:\n${recent}`
+          : cueText("START"));
+      }
     } catch (error) {
       this.fail(this.describe(error));
     }
@@ -140,6 +154,7 @@ export class LiveSession {
 
   private async openProvider(): Promise<void> {
     const credential = await this.deps.mint(this.handle);
+    if (this.disposed || this.state.status === "failed") return;
     const provider = (this.deps.createProvider ?? ((events) => new GeminiLive(events)))({
       audio: (pcm) => this.onAudio(pcm),
       interrupted: () => { this.audio.flush(); this.finishModelTurn(); },
@@ -152,7 +167,7 @@ export class LiveSession {
       closed: (info) => { if (!info.expected && this.provider === provider) void this.reconnect(); },
     });
     await provider.connect(credential);
-    if (this.disposed) { provider.close(); return; }
+    if (this.disposed || !["connecting", "reconnecting"].includes(this.state.status)) { provider.close(); return; }
     this.provider = provider;
     if (this.state.muted) provider.pauseAudio();
     this.sentRevision = -1;
@@ -160,61 +175,59 @@ export class LiveSession {
   }
 
   private describe(error: unknown): string {
-    const message = error instanceof Error ? error.message : "";
+    const message = error instanceof Error ? `${(error as { code?: string }).code ?? ""} ${error.message}` : "";
     if (/exhausted|quota|RATE_LIMITED/i.test(message)) return "The voice provider is rate limiting new connections. Wait a minute, then retry.";
     if (/UNAVAILABLE/.test(message)) return "Voice is not configured on the server.";
     return "Could not reach the voice provider. Check your connection, then retry.";
   }
 
   private fail(error: string): void {
+    if (this.disposed) return;
     this.provider?.close();
     this.provider = null;
-    this.audio.flush();
+    this.clearStall();
+    this.audio.close();
     this.set({ status: "failed", error, caption: null });
   }
 
   // ── Conversation ────────────────────────────────────────────────────────
 
-  /** Start the interview: the interviewer greets and presents the problem. */
-  begin(): void {
-    if (this.state.started) return;
-    this.set({ started: true, status: "listening" });
-    this.cue("START");
+  private requestReply(text: string): void {
+    if (!this.provider) return;
+    this.lastActivityAt = Date.now();
+    this.provider.sendText(text, { respond: true });
+    this.armStall(text);
   }
 
   /** A cue from the interview software that asks the interviewer to speak. */
   cue(kind: CueKind, n?: number): void {
     if (!this.provider) return;
-    this.lastCue = { kind, ...(n !== undefined ? { n } : {}) };
-    this.provider.sendText(cueText(kind, n), { respond: true });
+    this.pushCode();
+    this.requestReply(cueText(kind, n));
     this.queue({ type: "CUE", id: newId(), kind, ...(n !== undefined ? { n } : {}), at: stamp() });
-    this.armStall();
   }
 
-  /** Re-send the last cue after "the interviewer didn't respond". */
+  /** Retry only the outstanding request, without logging a duplicate turn. */
   retry(): void {
     if (this.state.status === "failed") { void this.connect(this.deviceId); return; }
-    if (!this.lastCue || !this.provider) { this.set({ stalled: false }); return; }
-    this.provider.sendText(cueText(this.lastCue.kind, this.lastCue.n), { respond: true });
-    this.armStall();
+    if (this.state.stalled && this.pendingReply) this.requestReply(this.pendingReply);
   }
 
-  /** Typed instead of spoken: the fallback when the microphone fails. */
+  /** An optional typed question in a voice room still gets a spoken answer. */
   typed(text: string): void {
     const said = text.trim();
     if (!said || !this.provider) return;
     this.pushCode();
-    this.provider.sendText(said, { respond: true });
+    this.requestReply(said);
     this.addLine("CANDIDATE", said);
-    this.armStall();
   }
 
   /** Tell the interviewer about a test run. */
   runFinished(summary: string): void {
     this.lastActivityAt = Date.now();
     this.pushCode();
-    this.provider?.sendText(summary, { respond: this.deps.reactToRuns });
-    if (this.deps.reactToRuns) this.armStall();
+    if (this.deps.reactToRuns) this.requestReply(summary);
+    else this.provider?.sendText(summary, { respond: false });
   }
 
   /** The editor changed. Sent to the model when the candidate speaks, or after 5 s idle. */
@@ -262,6 +275,7 @@ export class LiveSession {
   }
 
   private onUserText(fragment: string): void {
+    this.clearStall();
     this.userText += fragment;
     this.lastActivityAt = Date.now();
     this.quietCues = 0;
@@ -269,7 +283,15 @@ export class LiveSession {
     if (!this.modelTurnOpen) this.set({ caption: { speaker: "CANDIDATE", text: this.userText.trim() } });
     // Thinking aloud often gets no reply, so the utterance has to end on its own.
     if (this.userTimer) clearTimeout(this.userTimer);
-    this.userTimer = setTimeout(() => this.finishUserTurn(), 3_000);
+    this.userTimer = setTimeout(() => {
+      const said = this.userText.trim();
+      this.finishUserTurn();
+      // A thinking-aloud pause is normal. Offer a retry for unanswered
+      // questions without injecting a second turn while the user speaks.
+      if (this.provider && !this.modelTurnOpen && !this.audio.playing && /\?\s*$/.test(said)) {
+        this.armStall(said);
+      }
+    }, 3_000);
   }
 
   private onSpeech(active: boolean): void {
@@ -313,8 +335,9 @@ export class LiveSession {
     else this.set({ status: this.thinking ? "thinking" : "listening" });
   }
 
-  private armStall(): void {
+  private armStall(text: string): void {
     this.clearStall();
+    this.pendingReply = text;
     this.thinking = true;
     this.refreshStatus();
     this.stallTimer = setTimeout(() => {
@@ -325,6 +348,7 @@ export class LiveSession {
   }
 
   private clearStall(): void {
+    this.pendingReply = null;
     if (this.stallTimer) { clearTimeout(this.stallTimer); this.stallTimer = null; }
     if (this.state.stalled) this.set({ stalled: false });
   }
@@ -341,7 +365,8 @@ export class LiveSession {
   private async reconnect(): Promise<void> {
     if (this.reconnecting || this.disposed || this.state.status === "failed" || this.state.status === "idle") return;
     this.reconnecting = true;
-    const before = this.state.status;
+    const pending = this.pendingReply;
+    this.clearStall();
     this.provider?.close();
     this.provider = null;
     this.audio.flush();
@@ -350,10 +375,12 @@ export class LiveSession {
     try {
       for (const delay of RECONNECT_DELAYS_MS) {
         if (delay) await new Promise((r) => setTimeout(r, delay));
-        if (this.disposed) return;
+        if (this.disposed || this.state.status !== "reconnecting") return;
         try {
           await this.openProvider();
-          this.set({ status: before === "ready" ? "ready" : "listening", error: null });
+          if (this.disposed || !this.provider) return;
+          this.set({ status: "listening", error: null });
+          if (pending) this.armStall(pending);
           return;
         } catch { /* try again after the next delay */ }
       }
@@ -377,8 +404,13 @@ export class LiveSession {
 
   /** Never on the speaking path: if the API is slow the conversation continues and this retries. */
   async flush(): Promise<void> {
-    if (this.uploading || this.outbox.length === 0) return;
-    this.uploading = true;
+    if (this.uploading) return this.uploading;
+    if (this.outbox.length === 0) return;
+    this.uploading = this.uploadBatch();
+    try { await this.uploading; } finally { this.uploading = null; }
+  }
+
+  private async uploadBatch(): Promise<void> {
     const batch = this.outbox.slice(0, 100);
     try {
       await this.deps.upload(batch);
@@ -386,7 +418,6 @@ export class LiveSession {
       const saved = batch.reduce((max, event) => (event.type === "CODE" ? Math.max(max, event.revision) : max), -1);
       if (saved > this.state.savedRevision) this.set({ savedRevision: saved });
     } catch { /* kept in the outbox for the next tick */ }
-    finally { this.uploading = false; }
   }
 
   /** Everything said and typed so far is uploaded before the session is ended. */

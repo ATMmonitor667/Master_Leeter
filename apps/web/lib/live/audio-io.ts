@@ -65,23 +65,34 @@ export class AudioIO {
 
   /** Must be called from a click: browsers only start audio on a user gesture. */
   async open(deviceId?: string): Promise<void> {
+    // Unlock playback during the click, before waiting for the permission dialog.
+    const context = new AudioContext({ latencyHint: "interactive" });
+    this.context = context;
+    await context.resume();
+    if (this.context !== context) return;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
         channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
       },
     });
-    const context = new AudioContext({ latencyHint: "interactive" });
-    await context.resume();
+    if (this.context !== context) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
     this.stream = stream;
-    this.context = context;
-    for (const track of stream.getAudioTracks()) track.onended = () => this.events.microphoneLost();
+    for (const track of stream.getAudioTracks()) {
+      track.enabled = !this.muted;
+      track.onended = () => this.events.microphoneLost();
+    }
 
     const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: "application/javascript" }));
     try { await context.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+    if (this.context !== context) return;
     const source = context.createMediaStreamSource(stream);
     const worklet = new AudioWorkletNode(context, "capture");
     worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      if (this.context !== context) return;
       const level = rms(event.data);
       this.inputLevel = this.inputLevel * 0.7 + Math.min(1, level * 6) * 0.3;
       if (this.muted) return;
@@ -154,5 +165,7 @@ export class AudioIO {
     this.context = null;
     this.scheduler = null;
     this.analyser = null;
+    this.inputLevel = 0;
+    this.lastVoiceAt = 0;
   }
 }

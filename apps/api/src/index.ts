@@ -82,6 +82,7 @@ export interface ServerOptions {
   liveMinter?: LiveMinter | null;
   reskinClient?: GeminiClient;
   chatClient?: GeminiClient;
+  chatFallback?: GeminiClient;
   professor?: Professor;
 }
 
@@ -250,6 +251,7 @@ export function buildServer(opts: ServerOptions) {
     ...(opts.lifecycle ? { lifecycle: opts.lifecycle } : {}),
     ...(opts.reskinClient ? { reskinClient: opts.reskinClient } : {}),
     ...(opts.chatClient ? { chatClient: opts.chatClient } : {}),
+    ...(opts.chatFallback ? { chatFallback: opts.chatFallback } : {}),
     ...(opts.professor ? { professor: opts.professor } : {}),
     onCompletionDiscoveryFailure: (consecutiveFailures) =>
       publishAlert({ kind: "SESSION_COMPLETION_UNAVAILABLE", consecutiveFailures }),
@@ -317,12 +319,19 @@ export async function createConfiguredServer(defer?: ServerOptions["defer"]) {
   const predicted = apiKey ? new PredictedRunner(text(process.env["JUDGE_MODEL"] || fastModel, 30_000)) : null;
   const runner = new PreferredRunner(sandbox, predicted);
 
-  const reskinClient = apiKey ? text(process.env["RESKIN_MODEL"] || fastModel, 20_000) : undefined;
-  const chatClient = apiKey ? text(fastModel, 30_000) : undefined;
+  const reskinClient = apiKey ? text(process.env["RESKIN_MODEL"] || fastModel, 8_000) : undefined;
+  const backupModel = process.env["CHAT_FALLBACK_MODEL"]?.trim() ?? (fastModel === "gemini-3.5-flash" ? "gemini-3.5-flash-lite" : "");
+  const chatFallback = apiKey && backupModel && backupModel !== fastModel ? text(backupModel, 20_000) : undefined;
+  const chatClient = apiKey ? text(fastModel, chatFallback ? 12_000 : 30_000) : undefined;
   const professor = apiKey ? new Professor(text(process.env["REVIEW_MODEL"] || process.env["EVALUATOR_MODEL"] || fastModel, 60_000)) : undefined;
   const evaluatorModel = process.env["EVALUATOR_MODEL"];
-  const evaluator = apiKey && evaluatorModel ? new IndependentGeminiEvaluator(text(evaluatorModel, 45_000)) : undefined;
-  const resumeAnalyzer = apiKey ? new GeminiResumeAnalyzer(text(process.env["RESUME_ANALYZER_MODEL"] || fastModel, 15_000)) : undefined;
+  // Only share the chat backup if grading uses the same primary model.
+  const gradeBackup = evaluatorModel === fastModel ? chatFallback : undefined;
+  const evaluator = apiKey && evaluatorModel
+    ? new IndependentGeminiEvaluator(text(evaluatorModel, gradeBackup ? 25_000 : 45_000), undefined, gradeBackup)
+    : undefined;
+  const resumeModel = process.env["RESUME_ANALYZER_MODEL"] || fastModel;
+  const resumeAnalyzer = apiKey ? new GeminiResumeAnalyzer(text(resumeModel, 15_000), resumeModel === fastModel ? chatFallback : undefined) : undefined;
   const liveMinter = liveMinterFromEnv();
   const alertSink = config.alertWebhookUrl ? new WebhookAlertSink({
     url: config.alertWebhookUrl,
@@ -372,6 +381,7 @@ export async function createConfiguredServer(defer?: ServerOptions["defer"]) {
     ...(resumeAnalyzer ? { resumeAnalyzer } : {}),
     ...(reskinClient ? { reskinClient } : {}),
     ...(chatClient ? { chatClient } : {}),
+    ...(chatFallback ? { chatFallback } : {}),
     ...(professor ? { professor } : {}),
     ...(evaluator ? { evaluator } : {}),
     ...(alertSink ? { alertSink } : {}),

@@ -21,12 +21,11 @@ import s from "./InterviewerSignal.module.css";
  * for a toolbar: it has no status role and does not announce, so a state change
  * is announced once.
  */
-export type SignalState = "idle" | "connecting" | "ready" | "listening" | "thinking" | "speaking" | "reconnecting" | "failed";
+export type SignalState = "idle" | "connecting" | "listening" | "thinking" | "speaking" | "reconnecting" | "failed";
 
 const COPY: Record<SignalState, { label: string; helper: string }> = {
-  idle: { label: "Voice off", helper: "Connect your microphone to begin." },
+  idle: { label: "Gemini Live", helper: "Start when you’re ready to speak." },
   connecting: { label: "Connecting", helper: "Opening the microphone and the voice connection." },
-  ready: { label: "Ready", helper: "Connected. Start when you are." },
   listening: { label: "Listening", helper: "Think aloud. The interviewer answers when you ask." },
   thinking: { label: "Thinking", helper: "The interviewer heard you." },
   speaking: { label: "Speaking", helper: "Talk over the interviewer to interrupt." },
@@ -55,7 +54,7 @@ export function InterviewerSignal({
 }) {
   const { announce } = usePreferences();
   const mark = useRef<HTMLSpanElement>(null);
-  const quiet = muted && (state === "listening" || state === "ready");
+  const quiet = muted && state === "listening";
   const { label, helper } = quiet ? MUTED : COPY[state];
   const spoken = muted && !quiet ? `${label}, mic muted` : label;
 

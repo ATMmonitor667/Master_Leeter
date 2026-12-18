@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { Navigation, Footer } from "../components/Shell";
+import { InterviewLinks } from "../components/InterviewLinks";
 import { Icon } from "../components/ui/Icon";
-import { CognitionCore } from "../components/landing/CognitionCore";
+import { HeroScene } from "../components/landing/HeroScene";
 import s from "./Landing.module.css";
 
 const STEPS = [
-  ["01", "Hear the problem", "A familiar problem retold as a new story, so you solve it instead of recognising it. Ask questions before you code."],
-  ["02", "Think aloud and code", "Write Python with no AI autocomplete. Run your code against the examples, ask for a hint, or keep going."],
+  ["01", "Get the problem", "Listen to the interviewer or read the brief in chat. Ask questions before you code."],
+  ["02", "Explain your approach", "Talk or type as you write Python. Run your code against the examples and ask for a hint if you need one."],
   ["03", "Review the evidence", "After the interview: a report tied to moments from your session, and a reviewer you can question about it."],
 ] as const;
 
@@ -30,7 +31,7 @@ export default function Home() {
       <Navigation />
       <header className={s.hero}>
         <div className={s.heroCopy}>
-          <div className="eyebrow" data-enter>Voice-first technical interviews · Beta</div>
+          <div className="eyebrow" data-enter>AI interview practice · Beta</div>
           <h1 data-enter="1">
             The room
             <br />
@@ -39,22 +40,14 @@ export default function Home() {
             <span>Are you?</span>
           </h1>
           <p data-enter="2">
-            Hear the problem. Think aloud. Write your solution. Get feedback
-            grounded in what actually happened.
+            Solve a coding problem or practice behavioral questions based on
+            your resume. Speak with the interviewer or answer in chat.
           </p>
           <div className={s.actions} data-enter="3">
-            <Link href="/start" className={`primary-button ${s.cta}`}>
-              Enter practice room <Icon name="arrow" />
-            </Link>
-            <a href="#flow" className="text-link">
-              See how it works
-            </a>
+            <InterviewLinks />
           </div>
           <div className={s.proof} data-enter="4">
-            <span>
-              <Icon name="mic" />
-              Voice or chat
-            </span>
+            <a href="#flow" className="text-link">See how it works</a>
             <span>
               <Icon name="clock" />
               30, 45 or 60 minutes
@@ -65,13 +58,11 @@ export default function Home() {
             </span>
           </div>
           <p className={s.note} data-enter="5">
-            Best with sound. Microphone permission is requested only when you
-            start a voice interview.
+            Gemini Live uses your microphone and speakers. Chat is text only.
           </p>
         </div>
         <div className={s.stage}>
-          <div className={s.stageGrid} data-grid aria-hidden="true" />
-          <CognitionCore />
+          <HeroScene />
         </div>
       </header>
 
@@ -239,9 +230,7 @@ export default function Home() {
 
       <section className={s.finale} data-reveal>
         <h2>Ready to practice the room?</h2>
-        <Link href="/start" className="primary-button">
-          Start an interview <Icon name="arrow" />
-        </Link>
+        <InterviewLinks />
         <p>
           <Link href="/privacy">Privacy</Link> · <Link href="/support">Help</Link>
         </p>

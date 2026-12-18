@@ -8,6 +8,7 @@ import { Icon } from "../../components/ui/Icon";
 import { apiFetch, SignInRequired } from "../../lib/api-client";
 
 interface SessionSummary {
+  kind?: "CODING" | "BEHAVIORAL";
   format?: "VOICE" | "CHAT";
   sessionId: string;
   style?: "SUPPORTIVE" | "NEUTRAL" | "TOUGH" | null;
@@ -221,7 +222,7 @@ export default function HistoryPage() {
                       <span className={styles.entryKind}>
                         <Icon name={session.format === "CHAT" ? "notes" : "mic"} />
                         <span>
-                          {session.format === "CHAT" ? "Chat" : "Voice"} interview
+                          {session.kind === "BEHAVIORAL" ? "Behavioral · " : ""}{session.format === "CHAT" ? "Chat" : "Voice"} interview
                           {session.style ? ` · ${session.style.toLowerCase()}` : ""}
                         </span>
                       </span>

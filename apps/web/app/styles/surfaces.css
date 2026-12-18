@@ -6,76 +6,49 @@
  *   section   flat, ruled, aligned                    data-rule / plain markup
  *   control   field, button, tab, disclosure          6–8px radius
  *
- * data-card            a flat enclosed surface: fine border, solid fill.
+ * data-card            a flat enclosed surface: solid fill, no outline.
  *   ~="feature"        the one dominant surface of a screen
- *   ~="signal"         a static accent rule on the top edge
  * data-rule            a section separated by a horizontal rule, no box
- * data-spot            opt-in pointer highlight for artwork (lib/motion.ts
- *                      sets --mx/--my in px and --sx/--sy in -1..1, and clears
- *                      them when the pointer leaves). Fine pointers only.
  * data-grid            a static 24px technical grid behind artwork
- * data-enter[="n"]     fades up when mounted (CSS only), staggered by n
- * data-reveal          fades up when scrolled into view (needs lib/motion.ts;
+ * data-enter[="n"]     fades in when mounted (CSS only), staggered by n
+ * data-reveal          fades in when scrolled into view (needs lib/motion.ts;
  *                      content stays visible if the script never arrives)
  *
- * Flat is the default. Depth and pointer glow are explicit opt-ins.
- * Nothing here is used inside the interview room.
+ * Flat is the default and nothing glows. Transitions are colour and opacity
+ * only, 120-160ms. The focus ring below applies everywhere.
  */
 @layer utilities {
   [data-card] {
     position: var(--card-position, relative);
-    border: 1px solid var(--card-border, var(--line));
     border-radius: var(--radius-panel);
     background: var(--card-bg, var(--panel));
-  }
-  [data-card~="signal"]::after {
-    content: "";
-    position: absolute;
-    inset: -1px 16px auto;
-    height: 1px;
-    pointer-events: none;
-    background: linear-gradient(90deg, transparent, var(--signal) 30%, var(--accent) 70%, transparent);
   }
   [data-rule] {
     border-top: 1px solid var(--line);
   }
 
-  /* ── Artwork: static grid, opt-in pointer highlight ──────────────────── */
+  /* ── Artwork: static grid ───────────────────────────────────────────── */
   [data-grid] {
     background-image:
       linear-gradient(color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px),
       linear-gradient(90deg, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px);
     background-size: 24px 24px;
   }
-  [data-spot] {
-    position: relative;
-    isolation: isolate;
-  }
-  [data-spot]::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    pointer-events: none;
-    background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--signal) 16%, transparent), transparent 70%);
-    opacity: 0;
-    transition: opacity 220ms var(--ease-out);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    [data-spot]:hover::before {
-      opacity: 1;
-    }
+
+  /* ── Focus ring: violet to cyan, outside the box so nothing moves ────── */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible:not(.monaco-editor *) {
+    outline: 2px solid transparent;
+    border-image: var(--ring) 1 / 2px / var(--ring-out, 4px);
   }
 
   /* ── Entrances ───────────────────────────────────────────────────────── */
   @keyframes ml-rise {
     from {
       opacity: 0;
-      translate: 0 8px;
     }
   }
   [data-enter] {
-    animation: ml-rise 260ms var(--ease-out) both;
+    animation: ml-rise 160ms var(--ease-out) both;
     animation-delay: calc(var(--i, 0) * 40ms);
   }
   [data-enter="1"] { --i: 1; }
@@ -86,13 +59,10 @@
   [data-enter="6"] { --i: 6; }
 
   [data-reveal] {
-    transition:
-      opacity 420ms var(--ease-expo) var(--rd, 0ms),
-      translate 420ms var(--ease-expo) var(--rd, 0ms);
+    transition: opacity 160ms var(--ease-out) var(--rd, 0ms);
   }
   html[data-motion] [data-reveal]:not([data-revealed]) {
     opacity: 0;
-    translate: 0 16px;
   }
 
   /* ── Buttons ─────────────────────────────────────────────────────────── */
@@ -102,20 +72,7 @@
     transition:
       background 140ms var(--ease-out),
       border-color 140ms var(--ease-out),
-      color 140ms var(--ease-out),
-      scale 120ms var(--ease-out);
-  }
-  .secondary-button:hover {
-    border-color: var(--accent);
-  }
-  :is(.primary-button, .secondary-button, .ghost-button):active:not(:disabled) {
-    scale: 0.98;
-  }
-  :is(a, button) svg:has(use[href$="#arrow"]) {
-    transition: translate 140ms var(--ease-out);
-  }
-  :is(a, button):hover svg:has(use[href$="#arrow"]) {
-    translate: 3px 0;
+      color 140ms var(--ease-out);
   }
 
   /* The navigation's backing strip is wider than the viewport by design. */
@@ -123,23 +80,7 @@
     overflow-x: clip;
   }
 
-  /* ── Disclosure: height animates where the browser can do it ─────────── */
-  [data-accordion] {
-    interpolate-size: allow-keywords;
-  }
-  [data-accordion] details::details-content {
-    block-size: 0;
-    overflow: clip;
-    opacity: 0;
-    transition:
-      block-size 240ms var(--ease-out),
-      opacity 240ms var(--ease-out),
-      content-visibility 240ms allow-discrete;
-  }
-  [data-accordion] details[open]::details-content {
-    block-size: auto;
-    opacity: 1;
-  }
+  /* ── Disclosure ──────────────────────────────────────────────────────── */
   [data-accordion] summary {
     display: flex;
     align-items: center;
@@ -160,7 +101,6 @@
     border-right: 1.5px solid var(--muted);
     border-bottom: 1.5px solid var(--muted);
     rotate: 45deg;
-    transition: rotate 200ms var(--ease-out);
   }
   [data-accordion] details[open] > summary::after {
     rotate: 225deg;
@@ -172,10 +112,6 @@
     }
   }
   @media (forced-colors: active) {
-    [data-spot]::before,
-    [data-card~="signal"]::after {
-      display: none;
-    }
     [data-grid] {
       background-image: none;
     }

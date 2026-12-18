@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Navigation, Footer } from "../../components/Shell";
-import { CorePoster } from "../../components/landing/CognitionCore";
+import { InterviewLinks } from "../../components/InterviewLinks";
+import { HeroScene } from "../../components/landing/HeroScene";
 import { Icon } from "../../components/ui/Icon";
 import { Skeleton } from "../../components/ui/Primitives";
 import { apiFetch, SignInRequired } from "../../lib/api-client";
@@ -20,6 +21,7 @@ import s from "./Dashboard.module.css";
  */
 
 interface SessionSummary {
+  kind?: "CODING" | "BEHAVIORAL";
   sessionId: string;
   format?: "VOICE" | "CHAT";
   style?: "SUPPORTIVE" | "NEUTRAL" | "TOUGH" | null;
@@ -30,7 +32,7 @@ interface SessionSummary {
 }
 
 const PAGE = 50;
-const mode = (session: SessionSummary) => (session.format === "CHAT" ? "Chat" : "Voice");
+const mode = (session: SessionSummary) => `${session.kind === "BEHAVIORAL" ? "Behavioral · " : ""}${session.format === "CHAT" ? "Chat" : "Voice"}`;
 const style = (session: SessionSummary) => (session.style ? session.style[0] + session.style.slice(1).toLowerCase() : null);
 const when = (iso: string) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
@@ -116,29 +118,18 @@ export default function DashboardPage() {
                   <Link className="primary-button" href={`/interview/${resumable.sessionId}`}>Resume session <Icon name="arrow" /></Link>
                 </div>
               </>
-            ) : list.length === 0 ? (
-              <>
-                <p className={s.kicker}>Your next session</p>
-                <h2 id="next-title">Start your first interview</h2>
-                <p>Pick voice or chat, a problem, an interviewer style and a length. Setup takes under a minute, and the clock only starts in the room.</p>
-                <div className="button-row">
-                  <Link className="primary-button" href="/start">Set up an interview <Icon name="arrow" /></Link>
-                </div>
-              </>
             ) : (
               <>
                 <p className={s.kicker}>Your next session</p>
-                <h2 id="next-title">Start a new interview</h2>
-                <p>Choose the format, problem, interviewer style and length. The clock only starts in the room.</p>
-                <div className="button-row">
-                  <Link className="primary-button" href="/start">New interview <Icon name="arrow" /></Link>
-                </div>
+                <h2 id="next-title">{list.length === 0 ? "Start your first interview" : "Start a new interview"}</h2>
+                <p>Practice coding or behavioral questions. Choose voice or chat, interviewer style and length before the clock starts.</p>
+                <InterviewLinks />
               </>
             )}
           </div>
           <div className={s.art} data-spot aria-hidden="true">
             <div className={s.artGrid} data-grid />
-            <div className={s.artCore}><CorePoster /></div>
+            <HeroScene compact />
             <i className={s.mark} /><i className={s.mark} />
           </div>
         </article>
