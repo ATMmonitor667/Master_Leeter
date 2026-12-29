@@ -42,7 +42,7 @@ export class PgSessionStore implements SessionStore {
       (id, user_id, scenario_version_id, scenario_hash, mode, policy, state,
        language, interviewer_tone, trace_id, expected_seconds, idempotency_key, scenario_snapshot)
       VALUES ($1::uuid,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12,$13::jsonb)
-      ON CONFLICT (user_id, idempotency_key) DO NOTHING RETURNING *`, [
+      ON CONFLICT DO NOTHING RETURNING *`, [
       randomUUID(), req.userId, req.scenario.version.id, req.scenario.contentHash,
       req.mode, JSON.stringify(policyFor(req.mode)), INITIAL_STATE,
       req.language ?? "python", req.interviewerTone ?? "NORMAL", randomUUID(),
@@ -50,8 +50,10 @@ export class PgSessionStore implements SessionStore {
       req.idempotencyKey, JSON.stringify(req.scenario),
     ]);
     if (result.rows[0]) return session(result.rows[0]);
-    // A separate statement sees the winner after an ON CONFLICT wait under
-    // READ COMMITTED. A same-statement fallback SELECT can miss that winner.
+    // Concurrent retries can hit either the idempotency index or the partial
+    // one-active-interview index. Catch both without aborting the transaction.
+    // A fresh statement under READ COMMITTED sees the committed winner; an
+    // unrelated conflict has no matching key and must still fail below.
     const winner = await this.findByIdempotencyKey(req.userId, req.idempotencyKey);
     if (!winner) throw new Error("SESSION_CREATE_CONFLICT");
     return winner;

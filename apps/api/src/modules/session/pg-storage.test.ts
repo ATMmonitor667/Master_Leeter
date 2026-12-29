@@ -102,9 +102,15 @@ describe("PostgreSQL session repository protocol", () => {
     const store = new PgSessionStore({ query } as QueryClient);
     expect((await store.create(createRequest())).id).toBe(id);
     expect(query.mock.calls[0]![1]).toEqual(["owner", "retry"]);
-    expect(query.mock.calls[1]![0]).toContain("ON CONFLICT (user_id, idempotency_key) DO NOTHING");
+    expect(query.mock.calls[1]![0]).toContain("ON CONFLICT DO NOTHING");
     expect(JSON.parse(query.mock.calls[1]![1][12])).toEqual(scenario);
     expect(query.mock.calls[2]![1]).toEqual(["owner", "retry"]);
+  });
+  it("does not mistake an unrelated unique conflict for an idempotent retry", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const store = new PgSessionStore({ query } as QueryClient);
+    await expect(store.create(createRequest())).rejects.toThrow("SESSION_CREATE_CONFLICT");
+    expect(query).toHaveBeenCalledTimes(3);
   });
   it("uses atomic pause arithmetic and rejects invalid increments", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [row] });
